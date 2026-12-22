@@ -11,10 +11,12 @@ hardware, for $0/month**.
 > `input_sim`, `project_info`, `checkpoint_list`, `restore`), the live
 > WebSocket bridge, and the in-game harness with frame-indexed input replay.
 > The **Pro drop-in** (separate package, `godot_qa_mcp.plugins` entry point)
-> now lands its first engine: `screenshot_diff_engine` (pure-Python PNG diff)
-> plus a runtime overlay (`capture_burst`, `pro_overlay_status`) registered
-> through the harness's generic extension point. `scripts/package_pro.sh`
-> proves both install paths end-to-end in clean environments.
+> lands its engines one drop at a time: `screenshot_diff_engine` (pure-Python
+> PNG diff) and `bug_replay_verdict` (signature-vs-observation verdict:
+> reproduced / not_reproduced / partial / inconclusive), plus a runtime overlay
+> (`capture_burst`, `pro_overlay_status`) registered through the harness's
+> generic extension point. `scripts/package_pro.sh` proves both install paths
+> end-to-end in clean environments.
 
 ## Why local-first?
 

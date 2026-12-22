@@ -7,9 +7,10 @@
 #   [1/5] build the MIT wheel from the local repo
 #   [2/5] build the Pro wheel from the private Pro repo
 #   [3/5] isolated venv smoke: install both wheels; real importlib.metadata
-#         entry-point discovery must find screenshot_diff_engine, and the
-#         server's Pro adapter must turn its input_schema into a typed MCP
-#         tool surface (types, defaults, required). qa-full is NOT built here —
+#         entry-point discovery must find screenshot_diff_engine and
+#         bug_replay_verdict, and the server's Pro adapter must turn their
+#         input_schema into typed MCP tool surfaces (types, defaults,
+#         required). qa-full is NOT built here —
 #         it enumerates all 8 Pro engines, which land in later drops.
 #   [4/5] stage a clean temp Godot project: MIT addon + Pro overlay + tests
 #   [5/5] headless SceneTree test: overlay registers runtime tools into the
@@ -78,6 +79,20 @@ assert props["threshold"]["type"] == "integer"
 assert props["threshold"]["default"] == 8
 assert props["diff_output"]["type"] == "string"
 assert props["diff_output"]["default"] == ""
+
+assert "bug_replay_verdict" in by_name, f"pro spec not discovered: {sorted(by_name)}"
+verdict_spec = by_name["bug_replay_verdict"]
+assert verdict_spec.handler is not None, "verdict spec has no handler"
+assert verdict_spec.input_schema is not None, "verdict spec missing input_schema"
+verdict_wrapper = _make_pro_adapter(verdict_spec, verdict_spec.handler)
+verdict_tool = ServerTool.from_function(
+    verdict_wrapper, name=verdict_spec.name, description=verdict_spec.description
+)
+vschema = verdict_tool.parameters
+vprops = vschema["properties"]
+assert set(vschema.get("required", [])) == {"bug_signature", "actual"}, vschema.get("required")
+assert vprops["screenshot_threshold"]["type"] == "integer"
+assert vprops["screenshot_threshold"]["default"] == 8
 print("python smoke: entry-point discovery + typed surface OK")
 PYEOF
 
