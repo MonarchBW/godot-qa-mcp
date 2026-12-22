@@ -10,12 +10,14 @@ never as stubs in this repo.
 
 from __future__ import annotations
 
+import inspect
 import os
 import sys
 from collections.abc import Callable
-from typing import Any
+from typing import Annotated, Any
 
 from mcp.server.mcpserver import MCPServer
+from pydantic import Field
 
 from . import handlers
 from .local_profiles import render as render_profile
@@ -218,17 +220,78 @@ def build_server(preset: str = DEFAULT_PRESET) -> MCPServer:
 
 
 def _make_pro_adapter(spec: ToolSpec, handler: ToolHandler) -> Callable[..., Any]:
-    """Wrap a Pro dict-handler as an MCP tool (Pro surface is M2+; keep generic)."""
+    """Wrap a Pro dict-handler as an MCP tool.
 
-    async def _adapted() -> Any:
-        result: Any = handler({})
+    With ``spec.input_schema`` the wrapper carries a typed signature built via
+    ``inspect.Signature`` + ``Annotated[type, Field(description=...)]``, so the
+    SDK derives a real JSON schema (types, defaults, descriptions) — plugin
+    tools take arguments exactly like Free tools. Without a schema the wrapper
+    stays a zero-arg callable (generic fallback). The handler always receives
+    a plain dict of validated kwargs.
+    """
+    schema = spec.input_schema
+    if schema is None:
+
+        async def _adapted_zero() -> Any:
+            result: Any = handler({})
+            if hasattr(result, "__await__"):
+                return await result
+            return result
+
+        _adapted_zero.__name__ = spec.name
+        _adapted_zero.__qualname__ = spec.name
+        return _adapted_zero
+
+    properties: dict[str, Any] = dict(schema.get("properties", {}))
+    required: set[str] = set(schema.get("required", []))
+    params: list[inspect.Parameter] = []
+    annotations: dict[str, Any] = {}
+    for name, prop in properties.items():
+        raw_prop: Any = prop
+        py_type: Any = _JSON_TYPES.get(str(raw_prop.get("type", "string")), str)
+        field_kwargs: dict[str, Any] = {"description": str(raw_prop.get("description", ""))}
+        if name in required:
+            annotation: Any = Annotated[py_type, Field(**field_kwargs)]
+            annotations[name] = annotation
+            params.append(
+                inspect.Parameter(
+                    name,
+                    inspect.Parameter.POSITIONAL_OR_KEYWORD,
+                    annotation=annotation,
+                )
+            )
+        else:
+            default: Any = raw_prop.get("default", "" if py_type is str else 0)
+            field_kwargs["default"] = default
+            annotation = Annotated[py_type, Field(**field_kwargs)]
+            annotations[name] = annotation
+            params.append(
+                inspect.Parameter(
+                    name,
+                    inspect.Parameter.POSITIONAL_OR_KEYWORD,
+                    annotation=annotation,
+                    default=default,
+                )
+            )
+
+    signature = inspect.Signature(params)
+
+    async def _adapted_typed(**kwargs: Any) -> Any:
+        result: Any = handler(dict(kwargs))
         if hasattr(result, "__await__"):
             return await result
         return result
 
-    _adapted.__name__ = spec.name
-    _adapted.__qualname__ = spec.name
-    return _adapted
+    _adapted_typed.__name__ = spec.name
+    _adapted_typed.__qualname__ = spec.name
+    _adapted_typed.__signature__ = signature
+    _adapted_typed.__annotations__ = annotations
+    if spec.description:
+        _adapted_typed.__doc__ = spec.description
+    return _adapted_typed
+
+
+_JSON_TYPES: dict[str, Any] = {"string": str, "number": float, "integer": int, "boolean": bool}
 
 
 def main(argv: list[str] | None = None) -> int:

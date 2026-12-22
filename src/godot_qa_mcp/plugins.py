@@ -17,7 +17,15 @@ ToolHandler = Callable[[dict[str, Any]], Any]
 
 
 class ToolSpec:
-    """A single MCP tool: name, preset membership, and its handler."""
+    """A single MCP tool: name, preset membership, and its handler.
+
+    ``input_schema`` is an optional JSON-Schema object ({"type": "object",
+    "properties": {...}, "required": [...]}) that the server turns into a real
+    typed MCP tool signature — this is how plugin-contributed tools (the Pro
+    drop-in) receive arguments. Free tools use typed wrappers in server.py
+    instead; the schema field is the generic entry-point mechanism, not a
+    Pro stub.
+    """
 
     def __init__(
         self,
@@ -25,11 +33,13 @@ class ToolSpec:
         presets: tuple[str, ...],
         handler: ToolHandler | None = None,
         description: str = "",
+        input_schema: dict[str, Any] | None = None,
     ) -> None:
         self.name = name
         self.presets = presets
         self.handler = handler
         self.description = description
+        self.input_schema = input_schema
 
     def available_in(self, preset: str) -> bool:
         return preset in self.presets

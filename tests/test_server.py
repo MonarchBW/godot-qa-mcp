@@ -9,14 +9,17 @@ raises AttributeError on ``inputSchema``.
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
-from typing import Any
+from typing import Any, cast
 
 import pytest
+from mcp.server.mcpserver.tools.base import Tool as ServerTool
 from mcp.types import Tool
 
 from godot_qa_mcp import handlers
-from godot_qa_mcp.server import build_registry, build_server
+from godot_qa_mcp.plugins import ToolSpec
+from godot_qa_mcp.server import _make_pro_adapter, build_registry, build_server
 
 M1_NAMES = {
     "qa_run",
@@ -73,6 +76,66 @@ def test_qa_full_without_pro_installed_fails_loudly() -> None:
     qa-full surface."""
     with pytest.raises(RuntimeError, match="godot-qa-mcp-pro"):
         build_registry("qa-full")
+
+
+def test_pro_adapter_builds_typed_schema_from_input_schema() -> None:
+    """A plugin spec with ``input_schema`` becomes a real typed MCP tool —
+    types, defaults, required, and descriptions all survive into the JSON
+    schema. This is the mechanism the Pro wheel relies on to take arguments."""
+    schema: dict[str, Any] = {
+        "type": "object",
+        "properties": {
+            "baseline": {"type": "string", "description": "baseline png path"},
+            "current": {"type": "string", "description": "current png path"},
+            "threshold": {"type": "integer", "description": "per-pixel tolerance", "default": 8},
+        },
+        "required": ["baseline", "current"],
+    }
+    received: dict[str, Any] = {}
+
+    def handler(args: dict[str, Any]) -> dict[str, Any]:
+        received.update(args)
+        return {"ok": True}
+
+    spec = ToolSpec(
+        name="demo_pro_tool",
+        presets=("qa-full",),
+        handler=handler,
+        description="demo pro tool",
+        input_schema=schema,
+    )
+    wrapper = _make_pro_adapter(spec, handler)
+    tool = ServerTool.from_function(wrapper, name=spec.name, description=spec.description)
+    params = tool.parameters
+    assert params["required"] == ["baseline", "current"]
+    assert params["properties"]["baseline"]["type"] == "string"
+    assert params["properties"]["baseline"]["description"] == "baseline png path"
+    assert params["properties"]["threshold"]["type"] == "integer"
+    assert params["properties"]["threshold"]["default"] == 8
+
+    async def go() -> dict[str, Any]:
+        return cast("dict[str, Any]", await wrapper(baseline="a.png", current="b.png", threshold=3))
+
+    assert asyncio.run(go()) == {"ok": True}
+    assert received == {"baseline": "a.png", "current": "b.png", "threshold": 3}
+
+
+def test_pro_adapter_without_schema_stays_zero_arg() -> None:
+    """Backwards-compatible fallback: a schema-less plugin spec still registers
+    as a zero-arg tool (the generic path predates input_schema)."""
+
+    def handler(args: dict[str, Any]) -> dict[str, Any]:
+        assert args == {}
+        return {"ok": True}
+
+    spec = ToolSpec(name="legacy_pro", presets=("qa-full",), handler=handler)
+    wrapper = _make_pro_adapter(spec, handler)
+    assert list(inspect.signature(wrapper).parameters) == []
+
+    async def go() -> dict[str, Any]:
+        return cast("dict[str, Any]", await wrapper())
+
+    assert asyncio.run(go()) == {"ok": True}
 
 
 def test_call_tool_without_session_reports_clear_error() -> None:
