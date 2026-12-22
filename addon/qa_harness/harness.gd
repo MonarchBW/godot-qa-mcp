@@ -34,6 +34,10 @@ var _last_error := ""
 # code execution — only registered keys, never globals or scene internals).
 var _probes: Dictionary = {}
 
+# Generic tool-extension point (mechanism lives in MIT; plugin packages such as
+# the Pro drop-in register their runtime tools here). tool -> {name, handler}.
+var _extensions: Dictionary = {}
+
 # --- Frame-tick input queue (M2) ---------------------------------------------
 # Harness-owned tick counter: +1 per _physics_process, reset on tree entry.
 # Queued events dispatch at the top of _physics_process (before game input
@@ -213,7 +217,20 @@ func _dispatch(tool: String, args: Dictionary) -> Dictionary:
 		"input_replay":
 			return _input_replay(args)
 		_:
-			return {"ok": false, "error": "unknown tool: %s" % tool}
+			return await _dispatch_extension(tool, args)
+
+
+func _dispatch_extension(tool: String, args: Dictionary) -> Dictionary:
+	# Extensions return the same Dictionary shape as built-in tools:
+	# {"ok": bool, "data": ..., "error": ...}. Handlers may be async.
+	if not _extensions.has(tool):
+		return {"ok": false, "error": "unknown tool: %s" % tool}
+	var ext: Dictionary = _extensions[tool]
+	var handler: Callable = ext["handler"]
+	var result: Variant = await handler.call(args)
+	if typeof(result) != TYPE_DICTIONARY:
+		return {"ok": false, "error": "extension %s returned non-dict" % String(ext["name"])}
+	return result as Dictionary
 
 
 func _scene_tree(_args: Dictionary) -> Dictionary:
@@ -266,6 +283,18 @@ func _game_state_probe(args: Dictionary) -> Dictionary:
 		else:
 			out[key] = null
 	return {"ok": true, "data": out}
+
+
+func register_extension(tool_name: String, handler: Callable, ext_name: String) -> void:
+	# Plugins (e.g. the godot-qa-mcp-pro overlay autoload) register additional
+	# runtime tool handlers here. First registration wins — duplicates warn and
+	# are skipped so an extension can never silently shadow a built-in tool.
+	if _extensions.has(tool_name):
+		push_warning(
+			"godot-qa-mcp: extension %s skipped; tool %s already registered" % [ext_name, tool_name]
+		)
+		return
+	_extensions[tool_name] = {"name": ext_name, "handler": handler}
 
 
 func register_probe(key: String, value: Variant) -> void:

@@ -44,7 +44,7 @@ echo "== [1/3] demo project headless boot (logic mode, --fixed-fps 60) =="
 	--path "$DEMO" --fixed-fps 60 --quit-after 2
 echo "demo boot: exit 0"
 
-echo "== [2/3] SceneTree tests (test_harness, test_replay) =="
+echo "== [2/3] SceneTree tests (test_extensions, test_harness, test_replay) =="
 for test_file in "$STAGE"/tests/test_*.gd; do
 	name="$(basename "$test_file")"
 	echo "-- $name"
