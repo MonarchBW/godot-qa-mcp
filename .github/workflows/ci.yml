@@ -1,0 +1,62 @@
+# M0 CI (plan §5/§7): ruff + pyright (strict) + pytest, headless logic smoke,
+# xvfb visual smoke with pixel-variance gate, and the dummy-plugin entry-point
+# test (proves the Pro drop-in path without Pro code in the MIT repo).
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install (editable + dev deps)
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+      - name: Ruff
+        run: ruff check src tests
+      - name: Pyright (strict)
+        run: pyright
+      - name: Pytest (incl. dummy-plugin entry-point test)
+        run: pytest -q
+
+  logic-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Godot 4.7.2
+        run: |
+          wget -q https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
+          unzip -q Godot_v4.7.2-stable_linux.x86_64.zip
+          sudo install -m 0755 Godot_v4.7.2-stable_linux.x86_64 /usr/local/bin/godot
+          godot --version
+      - name: Logic verify (headless boot + SceneTree tests, exit 0)
+        env:
+          GODOT_BIN: /usr/local/bin/godot
+        run: bash scripts/run_logic_verify.sh
+
+  visual-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install xvfb + software GL (llvmpipe)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb libgl1 libgl1-mesa-dri unzip
+      - name: Install Godot 4.7.2
+        run: |
+          wget -q https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
+          unzip -q Godot_v4.7.2-stable_linux.x86_64.zip
+          sudo install -m 0755 Godot_v4.7.2-stable_linux.x86_64 /usr/local/bin/godot
+          godot --version
+      - name: Visual verify (xvfb capture, pixel variance > 0)
+        env:
+          GODOT_BIN: /usr/local/bin/godot
+        run: bash scripts/run_visual_verify.sh

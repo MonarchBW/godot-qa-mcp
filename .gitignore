@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+.venv/
+uv.lock
+.pytest_cache/
+.ruff_cache/
+
+# Godot
+.godot/
+*.import
+
+# QA artifacts
+*.png
+!docs/**/*.png
+dist/
