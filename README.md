@@ -5,10 +5,12 @@ OpenCode, Claude Code, Cline, or a local llama.cpp model — can boot your game,
 inject input, capture frames, replay bugs, and self-correct, **entirely on your
 hardware, for $0/month**.
 
-> **Status: M0 scaffold — all gates green.** Protocol, plugin loader, runner
-> (logic/visual split), CI (ruff + strict pyright + pytest + headless/xvfb
-> smokes), and verification gates are in place and tested. MCP tool wiring
-> lands in M1.
+> **Status: M1 complete — all gates green.** MCP stdio server (`qa_run`,
+> `qa_capture`, `qa_apply_patch`, `scene_tree`, `node_props`, `game_state_probe`,
+> `script_diagnostics`, `log_tail`), live WebSocket bridge with token-gated
+> hello handshake, in-game harness autoload, and a real-Godot E2E test
+> (boot demo headless → inspect scene tree, no editor open). M2 tools
+> (`input_sim`, `restore`, checkpoints) remain declared-only.
 
 ## Why local-first?
 

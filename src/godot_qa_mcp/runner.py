@@ -100,8 +100,12 @@ def resolve_godot_bin(config: RunnerConfig) -> str:
     return found
 
 
-def spawn(config: RunnerConfig, port: int = DEFAULT_PORT) -> SpawnedGame:
-    """Spawn the game under test with QA handoff env vars; return the handle."""
+def spawn(config: RunnerConfig, port: int = DEFAULT_PORT, token: str | None = None) -> SpawnedGame:
+    """Spawn the game under test with QA handoff env vars; return the handle.
+
+    ``token`` lets the caller (handlers.qa_run) share one token with the bridge
+    server so the hello handshake validates; generated when omitted.
+    """
     resolved = RunnerConfig(
         project=config.project,
         godot_bin=resolve_godot_bin(config),
@@ -111,7 +115,7 @@ def spawn(config: RunnerConfig, port: int = DEFAULT_PORT) -> SpawnedGame:
         xvfb=config.xvfb,
         rendering_driver=config.rendering_driver,
     )
-    token = new_token()
+    token = token if token else new_token()
     argv = wrap_visual(build_argv(resolved), xvfb=resolved.xvfb and resolved.mode == "visual")
     env = build_env(resolved, port, token)
     process = subprocess.Popen(argv, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)

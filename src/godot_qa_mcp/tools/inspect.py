@@ -2,11 +2,20 @@
 script_diagnostics, log_tail.
 
 script_diagnostics + log_tail are the Free observation primitives (v3 errata:
-they replace screenshot_diff/bug_replay_status in compact-10). Handlers land M1.
+they replace screenshot_diff/bug_replay_status in compact-10). scene_tree /
+node_props / game_state_probe query the LIVE session booted by qa_run.
+project_info is deferred to M2 (handler=None).
 """
 
 from __future__ import annotations
 
+from ..handlers import (
+    game_state_probe,
+    log_tail,
+    node_props,
+    scene_tree,
+    script_diagnostics,
+)
 from ..plugins import ToolSpec
 
 _COMPACT = ("compact-10",)
@@ -18,11 +27,13 @@ def specs() -> list[ToolSpec]:
         ToolSpec(
             name="scene_tree",
             presets=_COMPACT + _FULL,
+            handler=scene_tree,
             description="Current scene node tree (names, types, paths).",
         ),
         ToolSpec(
             name="node_props",
             presets=_COMPACT + _FULL,
+            handler=node_props,
             description="Properties of one node by path.",
         ),
         ToolSpec(
@@ -33,16 +44,19 @@ def specs() -> list[ToolSpec]:
         ToolSpec(
             name="game_state_probe",
             presets=_COMPACT + _FULL,
+            handler=game_state_probe,
             description="Read whitelisted runtime state (variables, counters).",
         ),
         ToolSpec(
             name="script_diagnostics",
             presets=_COMPACT + _FULL,
-            description="GDScript LSP diagnostics for the project (errors/warnings).",
+            handler=script_diagnostics,
+            description="GDScript diagnostics for the project (errors/warnings).",
         ),
         ToolSpec(
             name="log_tail",
             presets=_COMPACT + _FULL,
+            handler=log_tail,
             description="Tail of the game's stderr/stdout log (Free observation).",
         ),
     ]

@@ -30,6 +30,7 @@ class Goodbye(BaseModel):
 class Req(BaseModel):
     """Server -> client command request."""
 
+    type: Literal["req"] = "req"
     id: str
     tool: str
     args: dict[str, Any] = Field(default_factory=dict)
@@ -38,6 +39,7 @@ class Req(BaseModel):
 class Res(BaseModel):
     """Client -> server result for a Req."""
 
+    type: Literal["res"] = "res"
     id: str
     ok: bool
     data: Any = None
@@ -77,8 +79,8 @@ def decode(raw: str) -> AnyMessage:
         return Goodbye.model_validate(data)
     if kind == "error":
         return ErrorMessage.model_validate(data)
-    if "tool" in data:
+    if kind == "req" or "tool" in data:
         return Req.model_validate(data)
-    if "ok" in data:
+    if kind == "res" or "ok" in data:
         return Res.model_validate(data)
     return Event.model_validate(data)

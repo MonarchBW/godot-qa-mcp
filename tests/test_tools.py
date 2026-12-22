@@ -28,10 +28,28 @@ PRO_ENGINE_NAMES = {
 }
 
 
-def test_core_specs_have_no_handler_in_m0() -> None:
-    """M0 is scaffold: declared tools, handlers land M1/M2."""
+M1_TOOLS = {
+    "qa_run",
+    "qa_capture",
+    "qa_apply_patch",
+    "scene_tree",
+    "node_props",
+    "game_state_probe",
+    "script_diagnostics",
+    "log_tail",
+}
+M2_TOOLS = {"input_sim", "project_info", "restore", "checkpoint_list"}
+
+
+def test_m1_tools_have_handlers_m2_tools_stay_declared_only() -> None:
+    """M1 wires run/inspect/patch handlers; M2 tools remain handler-less."""
     for spec in core_specs():
-        assert spec.handler is None
+        if spec.name in M1_TOOLS:
+            assert spec.handler is not None, f"{spec.name} missing M1 handler"
+        elif spec.name in M2_TOOLS:
+            assert spec.handler is None, f"{spec.name} must stay M2 until wired"
+        else:
+            raise AssertionError(f"unclassified core tool {spec.name!r}")
 
 
 def test_core_tool_names_match_presets_exactly() -> None:

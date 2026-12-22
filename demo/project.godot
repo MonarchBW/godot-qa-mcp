@@ -10,6 +10,13 @@ config/name="godot-qa-mcp demo"
 run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 
+; QA harness runtime role (vendored copy of addon/qa_harness for the
+; verification gates; real projects install via scripts/build_addon.sh).
+; Inert unless GODOT_QA_PORT/GODOT_QA_TOKEN are set (runner env handoff).
+[autoload]
+
+QAHarness="*res://qa_harness/harness.gd"
+
 [rendering]
 
 renderer/rendering_method="gl_compatibility"
