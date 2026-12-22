@@ -5,7 +5,7 @@ OpenCode, Claude Code, Cline, or a local llama.cpp model — can boot your game,
 inject input, capture frames, replay bugs, and self-correct, **entirely on your
 hardware, for $0/month**.
 
-> **Status: M3 Pro engine #3 (`stress_input`) built — all gates green.** The MIT
+> **Status: M3 Pro engine #4 (`gut_runner`) built — all gates green.** The MIT
 > core ships the MCP stdio server (`qa_run`, `qa_capture`, `qa_apply_patch`,
 > `scene_tree`, `node_props`, `game_state_probe`, `script_diagnostics`,
 > `log_tail`, `input_sim`, `project_info`, `checkpoint_list`, `restore`), the
@@ -13,9 +13,11 @@ hardware, for $0/month**.
 > replay. The **Pro drop-in** (separate package, `godot_qa_mcp.plugins` entry
 > point) lands its engines one drop at a time: `screenshot_diff_engine`
 > (pure-Python PNG diff), `bug_replay_verdict` (signature-vs-observation
-> verdict: reproduced / not_reproduced / partial / inconclusive), and
-> `stress_input` (seeded, bounded input storm with crash detection), plus a
-> runtime overlay (`capture_burst`, `pro_overlay_status`) registered through the
+> verdict: reproduced / not_reproduced / partial / inconclusive), `stress_input`
+> (seeded, bounded input storm with crash detection), and `gut_runner` (GUT
+> headless runs parsed into token-budgeted pass/fail/skip counts + truncated
+> failure tail + log path, with false-green trap detection), plus a runtime
+> overlay (`capture_burst`, `pro_overlay_status`) registered through the
 > harness's generic extension point. `scripts/package_pro.sh` proves both
 > install paths end-to-end in clean environments.
 

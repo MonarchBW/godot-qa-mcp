@@ -8,10 +8,10 @@
 #   [2/5] build the Pro wheel from the private Pro repo
 #   [3/5] isolated venv smoke: install both wheels; real importlib.metadata
 #         entry-point discovery must find screenshot_diff_engine,
-#         bug_replay_verdict, and stress_input, and the server's Pro adapter
-#         must turn their input_schema into typed MCP tool surfaces (types,
-#         defaults, required). qa-full is NOT built here — it enumerates all
-#         11 Pro engine names, which land in later drops.
+#         bug_replay_verdict, stress_input, and gut_runner, and the server's
+#         Pro adapter must turn their input_schema into typed MCP tool
+#         surfaces (types, defaults, required). qa-full is NOT built here —
+#         it enumerates all 11 Pro engine names, which land in later drops.
 #   [4/5] stage a clean temp Godot project: MIT addon + Pro overlay + tests
 #   [5/5] headless SceneTree test: overlay registers runtime tools into the
 #         harness via register_extension; capture_burst refuses headless
@@ -113,6 +113,28 @@ assert sprops["events_per_tick"]["default"] == 1
 assert sprops["keys"]["type"] == "array"
 assert sprops["buttons"]["type"] == "array"
 assert sprops["viewport"]["type"] == "array"
+
+assert "gut_runner" in by_name, f"pro spec not discovered: {sorted(by_name)}"
+gut_spec = by_name["gut_runner"]
+assert gut_spec.handler is not None, "gut spec has no handler"
+assert gut_spec.input_schema is not None, "gut spec missing input_schema"
+gut_wrapper = _make_pro_adapter(gut_spec, gut_spec.handler)
+gut_tool = ServerTool.from_function(
+    gut_wrapper, name=gut_spec.name, description=gut_spec.description
+)
+gschema = gut_tool.parameters
+gprops = gschema["properties"]
+assert set(gschema.get("required", [])) == set(), gschema.get("required")
+assert gprops["project"]["type"] == "string"
+assert gprops["project"]["default"] == ""
+assert gprops["include_subdirs"]["type"] == "boolean"
+assert gprops["include_subdirs"]["default"] is False
+assert gprops["config"]["type"] == "string"
+assert gprops["config"]["default"] == ""
+assert gprops["log_level"]["type"] == "integer"
+assert gprops["log_level"]["default"] == 1
+assert gprops["timeout_s"]["type"] == "integer"
+assert gprops["timeout_s"]["default"] == 180
 print("python smoke: entry-point discovery + typed surface OK")
 PYEOF
 
