@@ -7,11 +7,11 @@
 #   [1/5] build the MIT wheel from the local repo
 #   [2/5] build the Pro wheel from the private Pro repo
 #   [3/5] isolated venv smoke: install both wheels; real importlib.metadata
-#         entry-point discovery must find screenshot_diff_engine and
-#         bug_replay_verdict, and the server's Pro adapter must turn their
-#         input_schema into typed MCP tool surfaces (types, defaults,
-#         required). qa-full is NOT built here —
-#         it enumerates all 8 Pro engines, which land in later drops.
+#         entry-point discovery must find screenshot_diff_engine,
+#         bug_replay_verdict, and stress_input, and the server's Pro adapter
+#         must turn their input_schema into typed MCP tool surfaces (types,
+#         defaults, required). qa-full is NOT built here — it enumerates all
+#         11 Pro engine names, which land in later drops.
 #   [4/5] stage a clean temp Godot project: MIT addon + Pro overlay + tests
 #   [5/5] headless SceneTree test: overlay registers runtime tools into the
 #         harness via register_extension; capture_burst refuses headless
@@ -93,6 +93,26 @@ vprops = vschema["properties"]
 assert set(vschema.get("required", [])) == {"bug_signature", "actual"}, vschema.get("required")
 assert vprops["screenshot_threshold"]["type"] == "integer"
 assert vprops["screenshot_threshold"]["default"] == 8
+
+assert "stress_input" in by_name, f"pro spec not discovered: {sorted(by_name)}"
+stress_spec = by_name["stress_input"]
+assert stress_spec.handler is not None, "stress spec has no handler"
+assert stress_spec.input_schema is not None, "stress spec missing input_schema"
+stress_wrapper = _make_pro_adapter(stress_spec, stress_spec.handler)
+stress_tool = ServerTool.from_function(
+    stress_wrapper, name=stress_spec.name, description=stress_spec.description
+)
+sschema = stress_tool.parameters
+sprops = sschema["properties"]
+assert set(sschema.get("required", [])) == {"seed", "max_ticks", "actions"}, sschema.get("required")
+assert sprops["seed"]["type"] == "integer"
+assert sprops["max_ticks"]["type"] == "integer"
+assert sprops["actions"]["type"] == "object"
+assert sprops["events_per_tick"]["type"] == "integer"
+assert sprops["events_per_tick"]["default"] == 1
+assert sprops["keys"]["type"] == "array"
+assert sprops["buttons"]["type"] == "array"
+assert sprops["viewport"]["type"] == "array"
 print("python smoke: entry-point discovery + typed surface OK")
 PYEOF
 

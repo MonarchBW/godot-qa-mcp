@@ -179,6 +179,25 @@ async def _probe_guarded(
         return _err(f"runtime probe failed: {exc}", tool=tool)
 
 
+async def probe_runtime(session: Session, tool: str, args: dict[str, Any]) -> dict[str, Any]:
+    """Public guarded runtime probe — the bridge entry point for plugin engines.
+
+    Plugin engines (e.g. the Pro stress_input engine) drive the harness
+    through this instead of the private _probe_guarded: on transport failure
+    the session is stopped cleanly and an error dict is returned.
+    """
+    return await _probe_guarded(session, tool, args)
+
+
+async def stop_session() -> None:
+    """Public session shutdown — cleanup entry point for plugin engines.
+
+    Idempotent and safe on an already-dead process; plugin engines call this
+    after detecting a crash so log readers and the bridge are torn down.
+    """
+    await _stop_session()
+
+
 # --- qa_run ---------------------------------------------------------------
 
 

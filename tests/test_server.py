@@ -120,6 +120,47 @@ def test_pro_adapter_builds_typed_schema_from_input_schema() -> None:
     assert received == {"baseline": "a.png", "current": "b.png", "threshold": 3}
 
 
+def test_pro_adapter_maps_object_and_array_types() -> None:
+    """object/array schema properties map to dict/list params with sensible
+    empty defaults — the stress_input engine relies on this for its actions
+    allowlist (object) and keycode/button pools (array)."""
+    schema: dict[str, Any] = {
+        "type": "object",
+        "properties": {
+            "seed": {"type": "integer", "description": "rng seed"},
+            "actions": {"type": "object", "description": "kind -> weight allowlist"},
+            "keys": {"type": "array", "description": "keycode pool"},
+        },
+        "required": ["seed", "actions"],
+    }
+    received: dict[str, Any] = {}
+
+    def handler(args: dict[str, Any]) -> dict[str, Any]:
+        received.update(args)
+        return {"ok": True}
+
+    spec = ToolSpec(
+        name="demo_storm_tool",
+        presets=("qa-full",),
+        handler=handler,
+        input_schema=schema,
+    )
+    wrapper = _make_pro_adapter(spec, handler)
+    tool = ServerTool.from_function(wrapper, name=spec.name, description="demo")
+    params = tool.parameters
+    assert params["properties"]["actions"]["type"] == "object"
+    assert params["properties"]["keys"]["type"] == "array"
+
+    async def go() -> dict[str, Any]:
+        # Omitted params are NOT injected server-side (the __signature__
+        # default is declarative for schema derivation); the handler applies
+        # its own .get() fallbacks. actions is required -> always present.
+        return cast("dict[str, Any]", await wrapper(seed=7, actions={"key": 1.0}))
+
+    assert asyncio.run(go()) == {"ok": True}
+    assert received == {"seed": 7, "actions": {"key": 1.0}}
+
+
 def test_pro_adapter_without_schema_stays_zero_arg() -> None:
     """Backwards-compatible fallback: a schema-less plugin spec still registers
     as a zero-arg tool (the generic path predates input_schema)."""

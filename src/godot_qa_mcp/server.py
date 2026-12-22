@@ -261,7 +261,7 @@ def _make_pro_adapter(spec: ToolSpec, handler: ToolHandler) -> Callable[..., Any
                 )
             )
         else:
-            default: Any = raw_prop.get("default", "" if py_type is str else 0)
+            default: Any = raw_prop.get("default", _EMPTY_DEFAULTS.get(py_type, ""))
             field_kwargs["default"] = default
             annotation = Annotated[py_type, Field(**field_kwargs)]
             annotations[name] = annotation
@@ -291,7 +291,17 @@ def _make_pro_adapter(spec: ToolSpec, handler: ToolHandler) -> Callable[..., Any
     return _adapted_typed
 
 
-_JSON_TYPES: dict[str, Any] = {"string": str, "number": float, "integer": int, "boolean": bool}
+_JSON_TYPES: dict[str, Any] = {
+    "string": str,
+    "number": float,
+    "integer": int,
+    "boolean": bool,
+    "object": dict,
+    "array": list,
+}
+
+# Sensible empty defaults per Python type when a schema property omits one.
+_EMPTY_DEFAULTS: dict[Any, Any] = {str: "", int: 0, float: 0.0, bool: False, dict: {}, list: []}
 
 
 def main(argv: list[str] | None = None) -> int:
