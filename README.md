@@ -75,6 +75,9 @@ pytest                          # protocol/runner/plugin/tool-boundary tests
 - **Pro (drop-in, separate package):** bug-replay verdict, screenshot-diff
   engine, stress input, GUT runner, mobile QA suite, timeline probes.
   Installs via `godot_qa_mcp.plugins` entry points — the MIT core stays stub-free.
+  The boundary is machine-verified: an isolated test builds a fake installed
+  distribution and proves the real `importlib.metadata` discovery path works
+  with zero Pro files in this repo (and that qa-full fails loudly without Pro).
 
 ## License
 

@@ -12,10 +12,11 @@ import asyncio
 import json
 from typing import Any
 
+import pytest
 from mcp.types import Tool
 
 from godot_qa_mcp import handlers
-from godot_qa_mcp.server import build_server
+from godot_qa_mcp.server import build_registry, build_server
 
 M1_NAMES = {
     "qa_run",
@@ -63,6 +64,15 @@ def test_schemas_are_flat_top_level_objects() -> None:
 def test_node_props_requires_path() -> None:
     by_name = {t.name: t for t in _list_tools()}
     assert by_name["node_props"].input_schema["required"] == ["path"]
+
+
+def test_qa_full_without_pro_installed_fails_loudly() -> None:
+    """Pro boundary: qa-full names Pro engines (history_diff et al.) that only
+    the godot-qa-mcp-pro wheel provides. Without Pro installed, build_registry
+    must raise with an actionable message — never silently serve a partial
+    qa-full surface."""
+    with pytest.raises(RuntimeError, match="godot-qa-mcp-pro"):
+        build_registry("qa-full")
 
 
 def test_call_tool_without_session_reports_clear_error() -> None:
