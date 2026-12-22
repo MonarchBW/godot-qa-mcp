@@ -1,10 +1,15 @@
-"""Free tool handlers (M1): run, capture, patch, inspect, diagnostics, logs.
+"""Free tool handlers: run, capture, patch, inspect, diagnostics, logs, input,
+history, project metadata.
 
 Session model: ``qa_run`` boots ONE live game session (bridge + process).
-Inspection tools (scene_tree, node_props, game_state_probe, log_tail) query
-that live session via bridge Reqs. ``qa_capture`` is one-shot: boot visual,
-capture a render-tick-synced frame, stop. ``qa_apply_patch`` is pure file
-work plus post-patch diagnostics.
+Inspection tools (scene_tree, node_props, game_state_probe, log_tail) and the
+M2 ``input_sim`` query that live session via bridge Reqs. ``qa_capture`` is
+one-shot: boot visual, capture a render-tick-synced frame, stop.
+``qa_apply_patch`` is file work plus post-patch diagnostics; it snapshots the
+files it is about to change so ``restore`` can undo a patch (M2 checkpoints).
+``project_info`` reads ``project.godot`` offline; ``checkpoint_list``/``restore``
+are file-based snapshots paired with ``qa_apply_patch`` (M2 guardrail: never a
+scene-tree or engine-state snapshot — plain files on disk).
 
 Handlers are async coroutines: MCPServer runs them on the event loop, so
 bridge awaits work directly. Blocking subprocess calls (git apply, godot
@@ -14,6 +19,8 @@ bridge awaits work directly. Blocking subprocess calls (git apply, godot
 from __future__ import annotations
 
 import asyncio
+import configparser
+import json
 import os
 import re
 import shutil
@@ -23,6 +30,7 @@ import time
 import uuid
 from collections import deque
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Any, cast
 
@@ -33,6 +41,13 @@ from .runner import RunnerConfig, RunnerMode, SpawnedGame, new_token, spawn
 DEFAULT_HANDSHAKE_TIMEOUT = 30.0
 DEFAULT_REQ_TIMEOUT = 10.0
 LOG_TAIL_LINES = 200
+
+# M2 file-based checkpoints (guardrail: lightweight file snapshots paired with
+# qa_apply_patch — never an engine/scene-state snapshot). Override the store
+# location with GODOT_QA_CHECKPOINT_DIR; default lives beside the project.
+CHECKPOINT_DIR_ENV = "GODOT_QA_CHECKPOINT_DIR"
+CHECKPOINT_SUBDIR = ".godot-qa"
+CHECKPOINT_DIRNAME = "checkpoints"
 
 # Godot error line shapes emitted by --check-only / runtime logs:
 #   SCRIPT ERROR: Parse Error: Expected parameter name.
@@ -531,7 +546,14 @@ def _git_apply(project: Path, diff: str) -> tuple[bool, str]:
 
 
 async def qa_apply_patch(args: dict[str, Any]) -> dict[str, Any]:
-    """Apply a unified diff, then run GDScript diagnostics on touched files."""
+    """Apply a unified diff, snapshot touched files, then run GDScript diagnostics.
+
+    M2: BEFORE applying, the pre-patch contents of every touched file are
+    snapshotted into a file-based checkpoint so ``restore`` can undo the patch.
+    Checkpoint failure is non-fatal — the patch still applies and reports
+    ``checkpoint: null``. If the patch itself fails to apply, the checkpoint is
+    discarded (nothing to undo).
+    """
     project = _resolve_project(args.get("project"))
     if project is None:
         return _err("project directory not found", project=args.get("project"))
@@ -541,12 +563,27 @@ async def qa_apply_patch(args: dict[str, Any]) -> dict[str, Any]:
     bin_ = _godot_bin(args.get("godot_bin"))
 
     loop = asyncio.get_running_loop()
+    touched = _touched_files(diff)
+
+    # Snapshot pre-patch contents FIRST so restore can undo this patch (M2).
+    checkpoint_id: str | None = None
+    checkpoint_error: str | None = None
+    try:
+        meta = await loop.run_in_executor(None, _create_checkpoint, project, touched)
+        checkpoint_id = str(meta["id"])
+    except OSError as exc:
+        checkpoint_error = f"checkpoint snapshot failed: {exc}"
+
     applied, err = await loop.run_in_executor(None, _git_apply, project, diff)
     if not applied:
+        # Patch failed: nothing changed, drop the checkpoint we made.
+        if checkpoint_id is not None:
+            await loop.run_in_executor(
+                None, shutil.rmtree, _checkpoint_root(project) / checkpoint_id, True
+            )
         return _err(f"patch does not apply: {err}")
 
     # Post-patch diagnostics on files named in the diff (fast path).
-    touched = _touched_files(diff)
     diags: list[dict[str, Any]] = []
     for rel in touched:
         script = project / rel
@@ -558,7 +595,11 @@ async def qa_apply_patch(args: dict[str, Any]) -> dict[str, Any]:
             diags.append({"file": rel, "message": f"check failed: {exc}"})
             continue
         diags.extend(_parse_diagnostics(output, project))
-    return _ok({"applied": True, "files": touched, "diagnostics": diags})
+    result = _ok({"applied": True, "files": touched, "diagnostics": diags})
+    result["checkpoint"] = checkpoint_id
+    if checkpoint_error is not None:
+        result["checkpoint_error"] = checkpoint_error
+    return result
 
 
 def _touched_files(diff: str) -> list[str]:
@@ -573,3 +614,277 @@ def _touched_files(diff: str) -> list[str]:
                     if rel not in paths:
                         paths.append(rel)
     return paths
+
+
+# --- M2 file-based checkpoints (guardrail: plain files on disk) ------------
+
+
+def _checkpoint_root(project: Path) -> Path:
+    """Directory holding this project's checkpoints (env-overridable)."""
+    raw = os.environ.get(CHECKPOINT_DIR_ENV, "")
+    if raw.strip():
+        return Path(raw).expanduser()
+    return project / CHECKPOINT_SUBDIR / CHECKPOINT_DIRNAME
+
+
+def _snapshot_files(project: Path, rel_paths: list[str], ckpt_dir: Path) -> list[dict[str, Any]]:
+    """Copy pre-patch contents of rel_paths into ckpt_dir/files, keeping layout.
+
+    Records whether each file existed before the patch so restore can recreate
+    deleted files and remove files the patch newly created.
+    """
+    entries: list[dict[str, Any]] = []
+    for rel in rel_paths:
+        src = project / rel
+        existed = src.is_file()
+        if existed:
+            dst = ckpt_dir / "files" / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dst)
+        entries.append({"path": rel, "existed": existed})
+    return entries
+
+
+def _create_checkpoint(project: Path, rel_paths: list[str]) -> dict[str, Any]:
+    """Snapshot the given files into a new checkpoint; returns its metadata."""
+    ckpt_id = uuid.uuid4().hex[:12]
+    ckpt_dir = _checkpoint_root(project) / ckpt_id
+    ckpt_dir.mkdir(parents=True, exist_ok=True)
+    entries = _snapshot_files(project, rel_paths, ckpt_dir)
+    created = time.time()
+    meta: dict[str, Any] = {
+        "id": ckpt_id,
+        "created_at": created,
+        "created_iso": datetime.fromtimestamp(created).isoformat(),
+        "project": str(project),
+        "files": entries,
+    }
+    (ckpt_dir / "meta.json").write_text(json.dumps(meta, indent=2))
+    return meta
+
+
+def _load_checkpoint(project: Path, ckpt_id: str) -> dict[str, Any] | None:
+    meta_path = _checkpoint_root(project) / ckpt_id / "meta.json"
+    if not meta_path.is_file():
+        return None
+    try:
+        raw: Any = json.loads(meta_path.read_text())
+    except (json.JSONDecodeError, OSError):
+        return None
+    if not isinstance(raw, dict):
+        return None
+    return cast("dict[str, Any]", raw)
+
+
+async def checkpoint_list(args: dict[str, Any]) -> dict[str, Any]:
+    """List file-state checkpoints taken before patches (newest first)."""
+    project = _resolve_project(args.get("project"))
+    if project is None:
+        return _err("project directory not found", project=args.get("project"))
+    root = _checkpoint_root(project)
+    metas: list[dict[str, Any]] = []
+    if root.is_dir():
+        for sub in sorted(root.iterdir()):
+            meta = _load_checkpoint(project, sub.name)
+            if meta is not None:
+                metas.append(meta)
+    metas.sort(key=lambda m: float(m.get("created_at", 0.0)), reverse=True)
+    return _ok({"checkpoints": metas, "count": len(metas)})
+
+
+async def restore(args: dict[str, Any]) -> dict[str, Any]:
+    """Restore the project to a checkpoint (undo the patch that created it)."""
+    project = _resolve_project(args.get("project"))
+    if project is None:
+        return _err("project directory not found", project=args.get("project"))
+    ckpt_id = str(args.get("checkpoint_id") or "")
+    if not ckpt_id:
+        return _err("checkpoint_id is required")
+    meta = _load_checkpoint(project, ckpt_id)
+    if meta is None:
+        return _err(f"unknown checkpoint {ckpt_id!r}", checkpoint_id=ckpt_id)
+
+    ckpt_dir = _checkpoint_root(project) / ckpt_id
+    files_raw: Any = meta.get("files", [])
+    items: list[Any] = cast("list[Any]", files_raw) if isinstance(files_raw, list) else []
+    restored: list[str] = []
+    removed: list[str] = []
+    loop = asyncio.get_running_loop()
+
+    def _restore_one(entry: Any) -> tuple[str, bool]:
+        if not isinstance(entry, dict):
+            return ("", False)
+        ev = cast("dict[str, Any]", entry)
+        rel = str(ev.get("path", ""))
+        if not rel:
+            return ("", False)
+        target = project / rel
+        if ev.get("existed"):
+            src = ckpt_dir / "files" / rel
+            if src.is_file():
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src, target)
+                return (rel, True)
+            return (rel, False)
+        # File did not exist before the patch -> it was created by the patch.
+        if target.exists():
+            target.unlink()
+            return (rel, True)
+        return (rel, False)
+
+    for entry in items:
+        rel, did = await loop.run_in_executor(None, _restore_one, entry)
+        if not did or not rel:
+            continue
+        entry_existed = isinstance(entry, dict) and bool(
+            cast("dict[str, Any]", entry).get("existed")
+        )
+        if entry_existed:
+            restored.append(rel)
+        else:
+            removed.append(rel)
+    return _ok({"restored": restored, "removed": removed, "checkpoint_id": ckpt_id})
+
+
+# --- M2 input_sim (live session, frame-tick injection) ---------------------
+
+
+def _normalize_input_events(raw: Any) -> list[dict[str, Any]] | str:
+    """Validate + normalize input event dicts; returns list or an error string."""
+    if not isinstance(raw, list):
+        return "events must be a list of input event objects"
+    items = cast("list[Any]", raw)
+    if not items:
+        return "events must be a non-empty list"
+    out: list[dict[str, Any]] = []
+    for i, item in enumerate(items):
+        if not isinstance(item, dict):
+            return f"event at index {i} is not an object"
+        ev = cast("dict[str, Any]", item)
+        kind = str(ev.get("kind", ""))
+        clean: dict[str, Any] = {"kind": kind}
+        if kind == "key":
+            clean["keycode"] = int(ev.get("keycode", 0))
+            clean["pressed"] = bool(ev.get("pressed", True))
+        elif kind == "mouse_button":
+            clean["button_index"] = int(ev.get("button_index", 1))
+            clean["pressed"] = bool(ev.get("pressed", True))
+        elif kind == "mouse_motion":
+            pos_raw: Any = ev.get("position", [0.0, 0.0])
+            if not isinstance(pos_raw, list):
+                return f"event at index {i} (mouse_motion) needs position [x, y]"
+            pos_vals = cast("list[Any]", pos_raw)
+            if len(pos_vals) < 2:
+                return f"event at index {i} (mouse_motion) needs position [x, y]"
+            clean["position"] = [float(pos_vals[0]), float(pos_vals[1])]
+        else:
+            return (
+                f"event at index {i} has unsupported kind {kind!r}"
+                " (key|mouse_button|mouse_motion)"
+            )
+        if "tick_offset" in ev:
+            clean["tick_offset"] = int(ev["tick_offset"])
+        out.append(clean)
+    return out
+
+
+async def input_sim(args: dict[str, Any]) -> dict[str, Any]:
+    """Inject keyboard/mouse input onto physics-frame ticks of the live session.
+
+    Events are queued frame-indexed and dispatched at the top of the harness's
+    _physics_process (never Input.parse_input_event on WS arrival). Optional
+    per-event ``tick_offset`` spaces them across ticks; optional ``tick`` sets
+    the base tick.
+    """
+    session = _require_session()
+    if isinstance(session, dict):
+        return session
+    normalized = _normalize_input_events(args.get("events"))
+    if isinstance(normalized, str):
+        return _err(normalized)
+    probe_args: dict[str, Any] = {"events": normalized}
+    if "tick" in args:
+        probe_args["tick"] = int(args["tick"])
+    return await _probe_guarded(session, "input_sim", probe_args)
+
+
+# --- M2 project_info (offline project.godot metadata) ----------------------
+
+
+def _unquote(value: str) -> str:
+    """Strip one layer of surrounding double quotes from a Godot INI value."""
+    value = value.strip()
+    if len(value) >= 2 and value.startswith('"') and value.endswith('"'):
+        return value[1:-1]
+    return value
+
+
+def _parse_project_godot(project: Path) -> dict[str, Any]:
+    """Read config/name, main scene, autoloads, and features from project.godot.
+
+    Godot 4 puts ``config_version`` (and sometimes other keys) BEFORE the first
+    ``[section]`` header, which configparser rejects. We split those preamble
+    key=value lines off and parse the rest as INI.
+    """
+    path = project / "project.godot"
+    if not path.is_file():
+        raise FileNotFoundError(str(path))
+    lines = path.read_text(encoding="utf-8").splitlines()
+
+    preamble: dict[str, str] = {}
+    first_section = len(lines)
+    for i, line in enumerate(lines):
+        stripped = line.strip()
+        if stripped.startswith("["):
+            first_section = i
+            break
+        if stripped and not stripped.startswith((";", "#")) and "=" in stripped:
+            key, _, value = stripped.partition("=")
+            preamble[key.strip()] = value.strip()
+
+    class _CasePreservingParser(configparser.ConfigParser):
+        """configparser with optionxform=str — Godot autoload keys are case-sensitive."""
+
+        def __init__(self) -> None:
+            super().__init__(interpolation=None, delimiters=("=",))
+            self.optionxform = str  # type: ignore[method-assign]
+
+    parser = _CasePreservingParser()
+    parser.read_string("\n".join(lines[first_section:]))
+
+    has_app = parser.has_section("application")
+    name = parser.get("application", "config/name", fallback="") if has_app else ""
+    name = _unquote(name)
+    main_scene = parser.get("application", "run/main_scene", fallback="") if has_app else ""
+    main_scene = _unquote(main_scene)
+    # config/features=PackedStringArray("4.7", "GL Compatibility") -> pull quoted items.
+    features_raw = parser.get("application", "config/features", fallback="") if has_app else ""
+    features = re.findall(r'"([^"]*)"', features_raw)
+
+    autoloads: dict[str, str] = {}
+    if parser.has_section("autoload"):
+        for key in parser.options("autoload"):
+            # Values look like "*res://path/to.gd" (quoted in the file); strip
+            # surrounding quotes, then the leading '*' singleton marker.
+            autoloads[key] = _unquote(parser.get("autoload", key)).lstrip("*")
+
+    return {
+        "name": name,
+        "main_scene": main_scene,
+        "features": features,
+        "autoloads": autoloads,
+        "config_version": preamble.get("config_version", ""),
+    }
+
+
+async def project_info(args: dict[str, Any]) -> dict[str, Any]:
+    """Godot project metadata: name, main scene, autoloads (offline, no session)."""
+    project = _resolve_project(args.get("project"))
+    if project is None:
+        return _err("project directory not found", project=args.get("project"))
+    loop = asyncio.get_running_loop()
+    try:
+        info = await loop.run_in_executor(None, _parse_project_godot, project)
+    except (FileNotFoundError, configparser.Error, OSError) as exc:
+        return _err(f"could not read project.godot: {exc}")
+    return _ok({"project": str(project), **info})

@@ -2,13 +2,13 @@
 
 qa_run boots the game under test via runner.py (env token handoff, --fixed-fps
 determinism) and keeps one live session for the inspection tools. qa_capture is
-visual-mode only (render-tick-synced grab + pixel-variance guard).
-input_sim is deferred to M2 (handler=None).
+visual-mode only (render-tick-synced grab + pixel-variance guard). input_sim
+(M2) injects keyboard/mouse input onto physics-frame ticks of the live session.
 """
 
 from __future__ import annotations
 
-from ..handlers import qa_capture, qa_run
+from ..handlers import input_sim, qa_capture, qa_run
 from ..plugins import ToolSpec
 
 
@@ -29,6 +29,7 @@ def specs() -> list[ToolSpec]:
         ToolSpec(
             name="input_sim",
             presets=("compact-10", "qa-full"),
-            description="Inject keyboard/mouse/gamepad input on physics-frame ticks.",
+            handler=input_sim,
+            description="Inject keyboard/mouse input on physics-frame ticks.",
         ),
     ]

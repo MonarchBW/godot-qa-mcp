@@ -4,7 +4,7 @@ script_diagnostics, log_tail.
 script_diagnostics + log_tail are the Free observation primitives (v3 errata:
 they replace screenshot_diff/bug_replay_status in compact-10). scene_tree /
 node_props / game_state_probe query the LIVE session booted by qa_run.
-project_info is deferred to M2 (handler=None).
+project_info (M2) reads project.godot offline — no session required.
 """
 
 from __future__ import annotations
@@ -13,6 +13,7 @@ from ..handlers import (
     game_state_probe,
     log_tail,
     node_props,
+    project_info,
     scene_tree,
     script_diagnostics,
 )
@@ -39,6 +40,7 @@ def specs() -> list[ToolSpec]:
         ToolSpec(
             name="project_info",
             presets=_FULL,
+            handler=project_info,
             description="Godot project metadata: version, main scene, autoloads.",
         ),
         ToolSpec(

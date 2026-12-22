@@ -1,10 +1,17 @@
 # Godot QA harness runtime autoload (role: "runtime").
 #
-# M1: real WebSocketPeer client to ws://127.0.0.1:$GODOT_QA_PORT.
+# M2: real WebSocketPeer client to ws://127.0.0.1:$GODOT_QA_PORT.
 # - Sends Hello(role="runtime", token) once connected. Token is NEVER persisted
 #   — OS.get_environment() only (plan §2 token hygiene).
-# - Handles Req -> Res: scene_tree, node_props, game_state_probe, qa_capture.
+# - Handles Req -> Res: scene_tree, node_props, game_state_probe, qa_capture,
+#   input_sim (frame-tick queue), input_replay (record + deterministic replay).
 # - Frame-tick pump keeps the socket alive deterministically under --fixed-fps.
+#
+# Input guardrail (user, 2026-12-22): NEVER Input.parse_input_event() on WS
+# arrival — that runs on _process and drifts at frame boundaries. Input events
+# queue into a frame-indexed map and dispatch at the top of _physics_process
+# against a harness-owned tick counter that resets on tree entry, NOT
+# Engine.get_physics_frames() (varies with boot/load time).
 extends Node
 
 const ENV_PORT := "GODOT_QA_PORT"
@@ -26,6 +33,35 @@ var _last_error := ""
 # Whitelisted runtime state exposed to game_state_probe (plan §6: no arbitrary
 # code execution — only registered keys, never globals or scene internals).
 var _probes: Dictionary = {}
+
+# --- Frame-tick input queue (M2) ---------------------------------------------
+# Harness-owned tick counter: +1 per _physics_process, reset on tree entry.
+# Queued events dispatch at the top of _physics_process (before game input
+# handlers see them); recording captures what was ACTUALLY dispatched.
+var tick: int = 0
+var _pending_events: Dictionary = {}  # tick:int -> Array[InputEvent]
+var _recording: bool = false
+var _record_base := 0
+var _recorded_events: Array[Dictionary] = []  # {kind, tick_offset, ...}
+
+
+func _enter_tree() -> void:
+	# Guardrail: tick baselines reset on tree entry so replay/record are stable
+	# regardless of boot/load time (never Engine.get_physics_frames()).
+	tick = 0
+	_pending_events.clear()
+
+
+func _exit_tree() -> void:
+	tick = 0
+	_pending_events.clear()
+	_recording = false
+	_recorded_events.clear()
+
+
+func _physics_process(_delta: float) -> void:
+	tick += 1
+	_dispatch_tick(tick)
 
 
 func _ready() -> void:
@@ -172,6 +208,10 @@ func _dispatch(tool: String, args: Dictionary) -> Dictionary:
 			return _game_state_probe(args)
 		"qa_capture":
 			return await _qa_capture(args)
+		"input_sim":
+			return _input_sim(args)
+		"input_replay":
+			return _input_replay(args)
 		_:
 			return {"ok": false, "error": "unknown tool: %s" % tool}
 
@@ -230,6 +270,121 @@ func _game_state_probe(args: Dictionary) -> Dictionary:
 
 func register_probe(key: String, value: Variant) -> void:
 	_probes[key] = value
+
+
+# --- Frame-tick input dispatch (M2) -------------------------------------------
+# Guardrail: events queue into a frame-indexed map and dispatch at the TOP of
+# _physics_process against the harness-owned `tick` counter. Input.
+# parse_input_event() is NEVER called on WS arrival (that runs on _process and
+# drifts at frame boundaries). Recording captures what was ACTUALLY dispatched,
+# so record/replay round-trips are tick-exact.
+
+func _dispatch_tick(at: int) -> void:
+	if not _pending_events.has(at):
+		return
+	var events: Array = _pending_events[at]
+	_pending_events.erase(at)
+	for ev in events:
+		Input.parse_input_event(ev)
+		if _recording:
+			_recorded_events.append(_event_to_dict(ev, at - _record_base))
+
+
+func _event_to_dict(ev: InputEvent, offset: int) -> Dictionary:
+	# Records RELATIVE tick_offset (from record base), not absolute tick: replay
+	# preserves inter-event spacing, so cross-run replays are tick-exact even
+	# when the second run starts at a different tick.
+	var out := {"tick_offset": offset}
+	if ev is InputEventKey:
+		out["kind"] = "key"
+		out["keycode"] = int(ev.keycode)
+		out["pressed"] = ev.pressed
+	elif ev is InputEventMouseButton:
+		out["kind"] = "mouse_button"
+		out["button_index"] = int(ev.button_index)
+		out["pressed"] = ev.pressed
+	elif ev is InputEventMouseMotion:
+		out["kind"] = "mouse_motion"
+		out["position"] = [ev.position.x, ev.position.y]
+	return out
+
+
+func _dict_to_event(d: Dictionary) -> InputEvent:
+	var kind := String(d.get("kind", ""))
+	match kind:
+		"key":
+			var ev := InputEventKey.new()
+			ev.keycode = int(d.get("keycode", 0))
+			ev.pressed = bool(d.get("pressed", true))
+			return ev
+		"mouse_button":
+			var ev := InputEventMouseButton.new()
+			ev.button_index = int(d.get("button_index", MOUSE_BUTTON_LEFT))
+			ev.pressed = bool(d.get("pressed", true))
+			return ev
+		"mouse_motion":
+			var ev := InputEventMouseMotion.new()
+			var pos: Array = d.get("position", [0.0, 0.0])
+			if pos.size() >= 2:
+				ev.position = Vector2(float(pos[0]), float(pos[1]))
+			return ev
+	return null
+
+
+func _queue_event(entry: Dictionary, at: int) -> Dictionary:
+	var ev := _dict_to_event(entry)
+	if ev == null:
+		return {"ok": false, "error": "unsupported event kind: %s" % String(entry.get("kind", ""))}
+	if not _pending_events.has(at):
+		_pending_events[at] = []
+	var bucket: Array = _pending_events[at]
+	bucket.append(ev)
+	return {"ok": true}
+
+
+func _input_sim(args: Dictionary) -> Dictionary:
+	var events: Array = args.get("events", [])
+	if events.is_empty():
+		return {"ok": false, "error": "input_sim requires a non-empty 'events' list"}
+	var base := int(args.get("tick", tick + 1))
+	for i in events.size():
+		var entry: Variant = events[i]
+		if typeof(entry) != TYPE_DICTIONARY:
+			return {"ok": false, "error": "event at index %d is not an object" % i}
+		var offset := int((entry as Dictionary).get("tick_offset", i))
+		var queued := _queue_event(entry as Dictionary, base + offset)
+		if not queued.get("ok", false):
+			return {"ok": false, "error": String(queued.get("error", "queue failed"))}
+	return {"ok": true, "data": {"queued": events.size(), "base_tick": base, "next_tick": tick}}
+
+
+func _input_replay(args: Dictionary) -> Dictionary:
+	var op := String(args.get("op", ""))
+	match op:
+		"start":
+			_recording = true
+			_record_base = tick
+			_recorded_events.clear()
+			return {"ok": true, "data": {"recording": true, "tick": tick, "record_base": tick}}
+		"stop":
+			_recording = false
+			return {"ok": true, "data": {"recording": false, "events": _recorded_events.duplicate(true), "count": _recorded_events.size()}}
+		"replay":
+			var script: Array = args.get("script", [])
+			if script.is_empty():
+				return {"ok": false, "error": "replay requires a non-empty 'script'"}
+			var base := int(args.get("tick", tick + 1))
+			for i in script.size():
+				var entry: Variant = script[i]
+				if typeof(entry) != TYPE_DICTIONARY:
+					return {"ok": false, "error": "script entry at index %d is not an object" % i}
+				var offset := int((entry as Dictionary).get("tick_offset", i))
+				var queued := _queue_event(entry as Dictionary, base + offset)
+				if not queued.get("ok", false):
+					return {"ok": false, "error": String(queued.get("error", "queue failed"))}
+			return {"ok": true, "data": {"queued": script.size(), "base_tick": base, "next_tick": tick}}
+		_:
+			return {"ok": false, "error": "unknown replay op: %s (start|stop|replay)" % op}
 
 
 func _qa_capture(args: Dictionary) -> Dictionary:

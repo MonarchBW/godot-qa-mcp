@@ -1,9 +1,12 @@
-"""Handler unit tests: pure-Python PNG variance gate + patch application.
+"""Handler unit tests: PNG variance gate, patch application, M2 checkpoints,
+input_sim normalization, project_info parsing.
 
 The pixel-variance check is the M0 screenshot-trap guard: a black/blank frame
 must never pass as a valid capture. These tests build tiny PNGs in pure
 Python (no imaging deps) and verify the unfiltering + variance math, plus
-qa_apply_patch against a temp directory via git apply.
+qa_apply_patch against a temp directory via git apply, M2 file-checkpoint
+round-trips (apply -> list -> restore byte-identical), and the offline
+project_info parser.
 """
 
 from __future__ import annotations
@@ -119,3 +122,154 @@ def test_qa_apply_patch_requires_diff(tmp_path: Path) -> None:
     result = asyncio.run(handlers.qa_apply_patch({"project": str(tmp_path), "diff": ""}))
     assert result["ok"] is False
     assert "diff" in result["error"]
+
+
+# --- M2: input_sim event normalization --------------------------------------
+
+
+def test_input_sim_normalizes_key_and_mouse_events() -> None:
+    events = [
+        {"kind": "key", "keycode": 65, "pressed": True, "tick_offset": 2},
+        {"kind": "mouse_button", "button_index": 1},
+        {"kind": "mouse_motion", "position": [10, 20]},
+    ]
+    result = handlers._normalize_input_events(events)
+    assert isinstance(result, list)
+    assert result[0] == {"kind": "key", "keycode": 65, "pressed": True, "tick_offset": 2}
+    assert result[1] == {"kind": "mouse_button", "button_index": 1, "pressed": True}
+    assert result[2] == {"kind": "mouse_motion", "position": [10.0, 20.0]}
+
+
+def test_input_sim_normalization_rejects_bad_kind() -> None:
+    result = handlers._normalize_input_events([{"kind": "teleport"}])
+    assert isinstance(result, str)
+    assert "unsupported kind" in result
+
+
+def test_input_sim_normalization_rejects_empty_list() -> None:
+    result = handlers._normalize_input_events([])
+    assert isinstance(result, str)
+    assert "non-empty" in result
+
+
+def test_input_sim_requires_live_session() -> None:
+    handlers._session = None  # isolate global session state
+
+    async def go() -> dict[str, Any]:
+        return await handlers.input_sim({"events": [{"kind": "key", "keycode": 65}]})
+
+    result = asyncio.run(go())
+    assert result["ok"] is False
+    assert "qa_run" in result["error"]
+
+
+# --- M2: project_info --------------------------------------------------------
+
+
+_DEMO_PROJECT_GODOT = """config_version=5
+
+[application]
+
+config/name="fixture game"
+run/main_scene="res://scenes/main.tscn"
+config/features=PackedStringArray("4.7", "GL Compatibility")
+
+[autoload]
+
+QAHarness="*res://qa_harness/harness.gd"
+"""
+
+
+def test_project_info_parses_godot_project(tmp_path: Path) -> None:
+    (tmp_path / "project.godot").write_text(_DEMO_PROJECT_GODOT)
+    result: dict[str, Any] = asyncio.run(handlers.project_info({"project": str(tmp_path)}))
+    assert result["ok"] is True
+    assert result["name"] == "fixture game"
+    assert result["main_scene"] == "res://scenes/main.tscn"
+    assert result["features"] == ["4.7", "GL Compatibility"]
+    assert result["autoloads"] == {"QAHarness": "res://qa_harness/harness.gd"}
+    assert result["config_version"] == "5"
+
+
+def test_project_info_missing_file_errors(tmp_path: Path) -> None:
+    result = asyncio.run(handlers.project_info({"project": str(tmp_path)}))
+    assert result["ok"] is False
+    assert "project.godot" in result["error"]
+
+
+def test_project_info_missing_project_errors() -> None:
+    result = asyncio.run(handlers.project_info({"project": "/definitely/not/here"}))
+    assert result["ok"] is False
+    assert "project" in result["error"]
+
+
+# --- M2: file-based checkpoints ----------------------------------------------
+
+
+_TXT_DIFF = (
+    "--- a/notes.txt\n"
+    "+++ b/notes.txt\n"
+    "@@ -1,2 +1,2 @@\n"
+    " line one\n"
+    "-line two\n"
+    "+line two (patched)\n"
+)
+
+
+def test_checkpoint_round_trip_undoes_patch(tmp_path: Path) -> None:
+    notes = tmp_path / "notes.txt"
+    original = "line one\nline two\n"
+    notes.write_text(original)
+
+    applied: dict[str, Any] = asyncio.run(
+        handlers.qa_apply_patch({"project": str(tmp_path), "diff": _TXT_DIFF})
+    )
+    assert applied["ok"] is True
+    ckpt = applied["checkpoint"]
+    assert isinstance(ckpt, str) and ckpt
+    assert notes.read_text() == "line one\nline two (patched)\n"
+
+    listing: dict[str, Any] = asyncio.run(handlers.checkpoint_list({"project": str(tmp_path)}))
+    assert listing["ok"] is True
+    assert listing["count"] == 1
+    assert listing["checkpoints"][0]["id"] == ckpt
+    assert listing["checkpoints"][0]["files"] == [{"path": "notes.txt", "existed": True}]
+
+    restored: dict[str, Any] = asyncio.run(
+        handlers.restore({"project": str(tmp_path), "checkpoint_id": ckpt})
+    )
+    assert restored["ok"] is True
+    assert restored["restored"] == ["notes.txt"]
+    assert notes.read_text() == original  # byte-identical pre-patch state
+
+
+def test_failed_patch_leaves_no_checkpoint(tmp_path: Path) -> None:
+    (tmp_path / "notes.txt").write_text("original\n")
+    bad_diff = (
+        "--- a/notes.txt\n"
+        "+++ b/notes.txt\n"
+        "@@ -1 +1 @@\n"
+        "-this line does not exist\n"
+        "+whatever\n"
+    )
+    applied = asyncio.run(
+        handlers.qa_apply_patch({"project": str(tmp_path), "diff": bad_diff})
+    )
+    assert applied["ok"] is False
+
+    listing = asyncio.run(handlers.checkpoint_list({"project": str(tmp_path)}))
+    assert listing["count"] == 0  # failed patch must not leave a checkpoint
+
+
+def test_checkpoint_list_empty_for_fresh_project(tmp_path: Path) -> None:
+    listing = asyncio.run(handlers.checkpoint_list({"project": str(tmp_path)}))
+    assert listing["ok"] is True
+    assert listing["count"] == 0
+
+
+def test_restore_unknown_checkpoint_errors(tmp_path: Path) -> None:
+    result = asyncio.run(
+        handlers.restore({"project": str(tmp_path), "checkpoint_id": "deadbeef"})
+    )
+    assert result["ok"] is False
+    assert "unknown checkpoint" in result["error"]

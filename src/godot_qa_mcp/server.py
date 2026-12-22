@@ -11,12 +11,14 @@ never as stubs in this repo.
 from __future__ import annotations
 
 import os
+import sys
 from collections.abc import Callable
 from typing import Any
 
 from mcp.server.mcpserver import MCPServer
 
 from . import handlers
+from .local_profiles import render as render_profile
 from .plugins import ToolHandler, ToolRegistry, ToolSpec, discover_plugins
 from .presets import DEFAULT_PRESET, PRESETS, preset_names
 from .tools import core_specs
@@ -107,6 +109,37 @@ async def log_tail(lines: int = 200) -> dict[str, Any]:
     return await handlers.log_tail({"lines": lines})
 
 
+async def input_sim(
+    events: list[dict[str, Any]], tick: int = -1
+) -> dict[str, Any]:
+    """Inject keyboard/mouse input onto physics-frame ticks of the live session.
+
+    Each event is an object: ``{"kind": "key", "keycode": 65, "pressed": true}``,
+    ``{"kind": "mouse_button", "button_index": 1, "pressed": true}``, or
+    ``{"kind": "mouse_motion", "position": [x, y]}``. Optional per-event
+    ``tick_offset`` spaces events across ticks; ``tick`` sets the base tick.
+    """
+    args: dict[str, Any] = {"events": events}
+    if tick >= 0:
+        args["tick"] = tick
+    return await handlers.input_sim(args)
+
+
+async def project_info(project: str) -> dict[str, Any]:
+    """Godot project metadata: name, main scene, autoloads (offline)."""
+    return await handlers.project_info({"project": project})
+
+
+async def checkpoint_list(project: str) -> dict[str, Any]:
+    """List file-state checkpoints taken before patches (newest first)."""
+    return await handlers.checkpoint_list({"project": project})
+
+
+async def restore(project: str, checkpoint_id: str) -> dict[str, Any]:
+    """Restore the project to a file checkpoint (undo the patch that made it)."""
+    return await handlers.restore({"project": project, "checkpoint_id": checkpoint_id})
+
+
 _WRAPPERS: dict[str, Callable[..., Any]] = {
     "qa_run": qa_run,
     "qa_capture": qa_capture,
@@ -116,6 +149,10 @@ _WRAPPERS: dict[str, Callable[..., Any]] = {
     "game_state_probe": game_state_probe,
     "script_diagnostics": script_diagnostics,
     "log_tail": log_tail,
+    "input_sim": input_sim,
+    "project_info": project_info,
+    "checkpoint_list": checkpoint_list,
+    "restore": restore,
 }
 
 
@@ -158,11 +195,13 @@ def preset_from_env() -> str:
 
 
 def build_server(preset: str = DEFAULT_PRESET) -> MCPServer:
-    """MCPServer exposing every active spec that has an M1 handler.
+    """MCPServer exposing every active spec that has a handler.
 
-    Specs without handlers (M2: input_sim, restore, checkpoint_list,
-    project_info) stay declared-but-unregistered — they simply do not appear
-    in list_tools until their milestone lands.
+    Free tools (M1 + M2: run/capture/patch/inspect/input_sim/history/
+    project_info) register via their typed wrapper. Pro tools arrive through
+    ``_make_pro_adapter`` once the Pro wheel is installed. Specs that are
+    declared but have no handler and no wrapper simply do not appear in
+    list_tools.
     """
     registry = build_registry(preset)
     server = MCPServer(name=SERVER_NAME, version=_package_version())
@@ -192,8 +231,27 @@ def _make_pro_adapter(spec: ToolSpec, handler: ToolHandler) -> Callable[..., Any
     return _adapted
 
 
-def main() -> int:
-    """Console-script entry: serve the active preset over stdio until closed."""
+def main(argv: list[str] | None = None) -> int:
+    """Console-script entry: serve the active preset over stdio until closed.
+
+    ``--emit-config CLIENT`` (CLIENT: opencode|cline) prints a ready-to-paste
+    MCP client config for the selected preset and exits without serving —
+    the one-click onboarding path for local-model users (local_profiles).
+    """
+    args = sys.argv[1:] if argv is None else list(argv)
+    if args and args[0] == "--emit-config":
+        client = args[1] if len(args) > 1 else ""
+        try:
+            preset = preset_from_env()
+        except KeyError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        try:
+            print(render_profile(client, preset))
+        except ValueError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        return 0
     preset = preset_from_env()
     server = build_server(preset)
     server.run("stdio")  # sync: wraps anyio.run(run_stdio_async); exits on stdin close

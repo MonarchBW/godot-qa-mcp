@@ -1,8 +1,8 @@
 """MCPServer wiring: only handler-backed tools register, flat snake_case schemas.
 
-Guards the M1 surface: compact-10 exposes exactly the 8 M1 tools; M2 tools
-(input_sim, project_info, restore, checkpoint_list) stay unregistered until
-their milestone. Tool objects use ``input_schema`` (snake_case) — the v2 SDK
+M2 surface: compact-10 exposes the 8 M1 tools + input_sim + restore (10 total).
+project_info and checkpoint_list are qa-full-only (Pro-gated, so they are not
+listed here). Tool objects use ``input_schema`` (snake_case) — the v2 SDK
 raises AttributeError on ``inputSchema``.
 """
 
@@ -27,6 +27,7 @@ M1_NAMES = {
     "script_diagnostics",
     "log_tail",
 }
+M2_COMPACT_NAMES = M1_NAMES | {"input_sim", "restore"}
 
 
 def _list_tools(preset: str = "compact-10") -> list[Tool]:
@@ -36,9 +37,9 @@ def _list_tools(preset: str = "compact-10") -> list[Tool]:
     return asyncio.run(go())
 
 
-def test_server_registers_exactly_the_m1_surface() -> None:
+def test_server_registers_exactly_the_m1_plus_m2_compact_surface() -> None:
     names = {t.name for t in _list_tools()}
-    assert names == M1_NAMES
+    assert names == M2_COMPACT_NAMES
 
 
 def test_core_3_preset_registers_subset() -> None:

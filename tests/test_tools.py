@@ -2,7 +2,8 @@
 
 Guards: (1) core-3 and compact-10 are 100% Free; (2) no Pro engine name leaks
 into a Free preset; (3) qa-full refuses to build without the Pro wheel;
-(4) every Free tool name declared in a module matches presets.py exactly.
+(4) every Free tool name declared in a module matches presets.py exactly;
+(5) M1+M2 tools all have handlers (M2 landed — nothing stays declared-only).
 """
 
 from __future__ import annotations
@@ -41,13 +42,11 @@ M1_TOOLS = {
 M2_TOOLS = {"input_sim", "project_info", "restore", "checkpoint_list"}
 
 
-def test_m1_tools_have_handlers_m2_tools_stay_declared_only() -> None:
-    """M1 wires run/inspect/patch handlers; M2 tools remain handler-less."""
+def test_all_free_tools_have_handlers() -> None:
+    """M1 wired the run/inspect/patch handlers; M2 landed input_sim + history."""
     for spec in core_specs():
-        if spec.name in M1_TOOLS:
-            assert spec.handler is not None, f"{spec.name} missing M1 handler"
-        elif spec.name in M2_TOOLS:
-            assert spec.handler is None, f"{spec.name} must stay M2 until wired"
+        if spec.name in M1_TOOLS | M2_TOOLS:
+            assert spec.handler is not None, f"{spec.name} missing handler"
         else:
             raise AssertionError(f"unclassified core tool {spec.name!r}")
 

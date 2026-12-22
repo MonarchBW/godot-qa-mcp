@@ -5,12 +5,14 @@ OpenCode, Claude Code, Cline, or a local llama.cpp model — can boot your game,
 inject input, capture frames, replay bugs, and self-correct, **entirely on your
 hardware, for $0/month**.
 
-> **Status: M1 complete — all gates green.** MCP stdio server (`qa_run`,
+> **Status: M2 complete — all gates green.** MCP stdio server (`qa_run`,
 > `qa_capture`, `qa_apply_patch`, `scene_tree`, `node_props`, `game_state_probe`,
-> `script_diagnostics`, `log_tail`), live WebSocket bridge with token-gated
-> hello handshake, in-game harness autoload, and a real-Godot E2E test
-> (boot demo headless → inspect scene tree, no editor open). M2 tools
-> (`input_sim`, `restore`, checkpoints) remain declared-only.
+> `script_diagnostics`, `log_tail`, `input_sim`, `project_info`, `checkpoint_list`,
+> `restore`), live WebSocket bridge with token-gated hello handshake, and an
+> in-game harness that injects input as frame-indexed physics-tick events
+> (never on socket arrival). Record/replay determinism is proven by a real-Godot
+> E2E: two runs, identical dispatched-event signatures. File-based checkpoints
+> make every `qa_apply_patch` reversible. M3+ (Pro drop-ins) remain future work.
 
 ## Why local-first?
 
@@ -48,11 +50,15 @@ Tokens are handed off via environment variables only (`GODOT_QA_PORT`,
 uv tool install godot-qa-mcp        # or: pipx install godot-qa-mcp
 ```
 
-Then wire your MCP client (one-click configs in `src/godot_qa_mcp/local_profiles.py`):
+Then wire your MCP client — one-click configs live in `local_profiles.py`
+and the CLI prints them:
 
 ```bash
-godot-qa-mcp  # prints the client config for your preset
+godot-qa-mcp --emit-config opencode   # or: cline
+GODOT_QA_PRESET=core-3 godot-qa-mcp --emit-config opencode  # tiny-model surface
 ```
+
+Bare `godot-qa-mcp` serves the active preset over stdio (what MCP clients spawn).
 
 ## Verification
 
