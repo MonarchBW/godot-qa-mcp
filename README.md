@@ -5,14 +5,16 @@ OpenCode, Claude Code, Cline, or a local llama.cpp model — can boot your game,
 inject input, capture frames, replay bugs, and self-correct, **entirely on your
 hardware, for $0/month**.
 
-> **Status: M2 complete — all gates green.** MCP stdio server (`qa_run`,
-> `qa_capture`, `qa_apply_patch`, `scene_tree`, `node_props`, `game_state_probe`,
-> `script_diagnostics`, `log_tail`, `input_sim`, `project_info`, `checkpoint_list`,
-> `restore`), live WebSocket bridge with token-gated hello handshake, and an
-> in-game harness that injects input as frame-indexed physics-tick events
-> (never on socket arrival). Record/replay determinism is proven by a real-Godot
-> E2E: two runs, identical dispatched-event signatures. File-based checkpoints
-> make every `qa_apply_patch` reversible. M3+ (Pro drop-ins) remain future work.
+> **Status: M3 first Pro drop-in built — all gates green.** The MIT core ships
+> the MCP stdio server (`qa_run`, `qa_capture`, `qa_apply_patch`, `scene_tree`,
+> `node_props`, `game_state_probe`, `script_diagnostics`, `log_tail`,
+> `input_sim`, `project_info`, `checkpoint_list`, `restore`), the live
+> WebSocket bridge, and the in-game harness with frame-indexed input replay.
+> The **Pro drop-in** (separate package, `godot_qa_mcp.plugins` entry point)
+> now lands its first engine: `screenshot_diff_engine` (pure-Python PNG diff)
+> plus a runtime overlay (`capture_burst`, `pro_overlay_status`) registered
+> through the harness's generic extension point. `scripts/package_pro.sh`
+> proves both install paths end-to-end in clean environments.
 
 ## Why local-first?
 
@@ -60,11 +62,25 @@ GODOT_QA_PRESET=core-3 godot-qa-mcp --emit-config opencode  # tiny-model surface
 
 Bare `godot-qa-mcp` serves the active preset over stdio (what MCP clients spawn).
 
+### Pro drop-in (optional)
+
+```bash
+pip install godot-qa-mcp                      # core first
+pip install godot-qa-mcp-pro-<ver>-py3-none-any.whl
+```
+
+The wheel auto-registers Pro tools via the `godot_qa_mcp.plugins` entry point —
+no core edits, no DRM. The Godot-side runtime overlay ships as a zip: extract
+`addon/` into your project and add the autoload
+`QAProOverlay="*res://qa_harness/pro/overlay.gd"` (after `QAHarness`).
+Maintainers assemble + smoke-test both paths with `scripts/package_pro.sh`.
+
 ## Verification
 
 ```bash
 scripts/run_logic_verify.sh    # headless boot + SceneTree tests (must exit 0)
 scripts/run_visual_verify.sh    # xvfb capture + pixel-variance > 0 (must exit 0)
+scripts/package_pro.sh          # Pro wheel + overlay dual smoke (must exit 0)
 pytest                          # protocol/runner/plugin/tool-boundary tests
 ```
 

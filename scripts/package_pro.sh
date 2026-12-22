@@ -1,30 +1,124 @@
 #!/usr/bin/env bash
-# Package the Pro drop-in (M3). Builds the godot-qa-mcp-pro wheel from the
-# separate private repo and overlays addon/qa_harness/pro/ into a zip for
-# itch.io delivery. The MIT repo never contains Pro files — this script only
-# assembles what already exists in the Pro workspace.
+# Package the Pro drop-in (M3) + dual smoke gate.
+#
+# The MIT repo never contains Pro files — this script only assembles what
+# already exists in the Pro workspace, then proves the drop-in installs cleanly:
+#
+#   [1/5] build the MIT wheel from the local repo
+#   [2/5] build the Pro wheel from the private Pro repo
+#   [3/5] isolated venv smoke: install both wheels; real importlib.metadata
+#         entry-point discovery must find screenshot_diff_engine, and the
+#         server's Pro adapter must turn its input_schema into a typed MCP
+#         tool surface (types, defaults, required). qa-full is NOT built here —
+#         it enumerates all 8 Pro engines, which land in later drops.
+#   [4/5] stage a clean temp Godot project: MIT addon + Pro overlay + tests
+#   [5/5] headless SceneTree test: overlay registers runtime tools into the
+#         harness via register_extension; capture_burst refuses headless
+#         display. Must quit(0).
+#
+# Deliverables in dist/pro/: the Pro wheel + the addon overlay zip (itch.io).
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PRO_REPO="${GODOT_QA_PRO_REPO:-$HOME/godot-qa-mcp-pro}"
 OUT_DIR="$REPO_ROOT/dist/pro"
+GODOT="${GODOT_BIN:-$HOME/.local/bin/godot}"
 
 if [[ ! -d "$PRO_REPO" ]]; then
 	echo "FAIL: Pro repo not found at $PRO_REPO (set GODOT_QA_PRO_REPO)" >&2
 	exit 1
 fi
+if [[ ! -x "$GODOT" ]]; then
+	echo "FAIL: godot binary not found at $GODOT (set GODOT_BIN)" >&2
+	exit 1
+fi
 
 mkdir -p "$OUT_DIR"
+SMOKE_VENV="$(mktemp -d /tmp/godot-qa-pro-venv.XXXXXX)"
+STAGE="$(mktemp -d /tmp/godot-qa-pro-stage.XXXXXX)"
+ZIP_STAGE="$(mktemp -d /tmp/godot-qa-pro-zip.XXXXXX)"
+trap 'rm -rf "$SMOKE_VENV" "$STAGE" "$ZIP_STAGE"' EXIT
 
-echo "== building Pro wheel =="
-( cd "$PRO_REPO" && uv build --wheel -o "$OUT_DIR" )
+echo "== [1/5] building MIT wheel =="
+( cd "$REPO_ROOT" && uv build --wheel -o dist/ >/dev/null )
 
-echo "== overlaying Pro addon files =="
-STAGE="$(mktemp -d)"
-trap 'rm -rf "$STAGE"' EXIT
-mkdir -p "$STAGE/addon/qa_harness/pro"
-cp -r "$PRO_REPO/addon/qa_harness/pro/." "$STAGE/addon/qa_harness/pro/"
-( cd "$STAGE" && zip -r "$OUT_DIR/godot-qa-mcp-pro-addon.zip" addon )
+echo "== [2/5] building Pro wheel =="
+( cd "$PRO_REPO" && uv build --wheel -o "$OUT_DIR" >/dev/null )
 
+echo "== [3/5] isolated venv: entry-point discovery + typed tool surface =="
+uv venv "$SMOKE_VENV" >/dev/null 2>&1
+uv pip install --python "$SMOKE_VENV/bin/python" \
+	"$REPO_ROOT"/dist/godot_qa_mcp-*.whl "$OUT_DIR"/godot_qa_mcp_pro-*.whl >/dev/null
+"$SMOKE_VENV/bin/python" - <<'PYEOF'
+"""Smoke: Pro wheel installs -> core discovers it -> typed MCP tool surface."""
+
+from mcp.server.mcpserver.tools.base import Tool as ServerTool
+
+from godot_qa_mcp.plugins import discover_plugins
+from godot_qa_mcp.server import _make_pro_adapter
+
+specs = discover_plugins()
+by_name = {s.name: s for s in specs}
+assert "screenshot_diff_engine" in by_name, f"pro spec not discovered: {sorted(by_name)}"
+spec = by_name["screenshot_diff_engine"]
+assert spec.handler is not None, "pro spec has no handler"
+assert spec.input_schema is not None, "pro spec missing input_schema"
+
+# The server's generic Pro adapter must produce a real typed tool.
+# (Internal SDK Tool stores the JSON schema in .parameters; list_tools()
+# exposes it as input_schema on the public mcp.types.Tool.)
+wrapper = _make_pro_adapter(spec, spec.handler)
+tool = ServerTool.from_function(wrapper, name=spec.name, description=spec.description)
+schema = tool.parameters
+props = schema["properties"]
+assert set(schema.get("required", [])) == {"baseline", "current"}, schema.get("required")
+assert props["baseline"]["type"] == "string"
+assert props["current"]["type"] == "string"
+assert props["threshold"]["type"] == "integer"
+assert props["threshold"]["default"] == 8
+assert props["diff_output"]["type"] == "string"
+assert props["diff_output"]["default"] == ""
+print("python smoke: entry-point discovery + typed surface OK")
+PYEOF
+
+echo "== [4/5] staging clean temp Godot project (MIT addon + Pro overlay) =="
+mkdir -p "$STAGE/qa_harness/pro" "$STAGE/tests"
+cp "$REPO_ROOT/addon/qa_harness/"*.gd "$STAGE/qa_harness/"
+cp -r "$PRO_REPO/addon/qa_harness/pro/." "$STAGE/qa_harness/pro/"
+cp "$REPO_ROOT/addon/tests/"*.gd "$STAGE/tests/"
+cp "$PRO_REPO/tests/gd/test_pro_overlay.gd" "$STAGE/tests/"
+cat > "$STAGE/project.godot" <<'EOF'
+config_version=5
+
+[application]
+
+config/name="qa-mcp-pro-overlay-test"
+config/features=PackedStringArray("4.7")
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+EOF
+
+echo "== [5/5] headless overlay SceneTree tests =="
+# Same env handoff as run_logic_verify.sh: the harness _ready warns (and
+# test_harness asserts) unless port/token are present.
+export GODOT_QA_PORT="${GODOT_QA_PORT:-7420}"
+export GODOT_QA_TOKEN="${GODOT_QA_TOKEN:-pro-smoke-token}"
+for test_file in "$STAGE"/tests/test_*.gd; do
+	name="$(basename "$test_file")"
+	echo "-- $name"
+	"$GODOT" --headless --display-driver headless --audio-driver Dummy \
+		--path "$STAGE" --fixed-fps 60 --script "res://tests/$name"
+	echo "$name: exit 0"
+done
+
+echo "== assembling itch.io addon zip =="
+mkdir -p "$ZIP_STAGE/addon/qa_harness/pro"
+cp "$REPO_ROOT/addon/qa_harness/"*.gd "$ZIP_STAGE/addon/qa_harness/"
+cp -r "$PRO_REPO/addon/qa_harness/pro/." "$ZIP_STAGE/addon/qa_harness/pro/"
+( cd "$ZIP_STAGE" && zip -qr "$OUT_DIR/godot-qa-mcp-pro-addon.zip" addon )
+
+echo "package_pro: ALL GREEN"
 echo "Pro bundle ready in $OUT_DIR:"
 ls -la "$OUT_DIR"
