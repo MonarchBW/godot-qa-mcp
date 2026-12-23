@@ -9,10 +9,10 @@
 #   [3/5] isolated venv smoke: install both wheels; real importlib.metadata
 #         entry-point discovery must find screenshot_diff_engine,
 #         bug_replay_verdict, stress_input, gut_runner, mobile_touch,
-#         safe_area, and portrait_check, and the server's Pro adapter must
-#         turn their input_schema into typed MCP tool surfaces (types,
-#         defaults, required). qa-full is NOT built here — it enumerates all
-#         11 Pro engine names, which land in later drops.
+#         safe_area, portrait_check, and timeline_probes, and the server's
+#         Pro adapter must turn their input_schema into typed MCP tool
+#         surfaces (types, defaults, required). qa-full is NOT built here —
+#         it enumerates all 11 Pro engine names, which land in later drops.
 #   [4/5] stage a clean temp Godot project: MIT addon + Pro overlay + tests
 #   [5/5] headless SceneTree test: overlay registers runtime tools into the
 #         harness via register_extension; capture_burst refuses headless
@@ -181,7 +181,28 @@ portrait_tool = ServerTool.from_function(
 assert portrait_tool.parameters["properties"] == {}, portrait_tool.parameters
 assert set(portrait_tool.parameters.get("required", [])) == set()
 
-assert len(by_name) == 7, f"expected 7 pro specs, got {len(by_name)}: {sorted(by_name)}"
+assert "timeline_probes" in by_name, f"pro spec not discovered: {sorted(by_name)}"
+timeline_spec = by_name["timeline_probes"]
+assert timeline_spec.handler is not None, "timeline spec has no handler"
+assert timeline_spec.input_schema is not None, "timeline spec missing input_schema"
+timeline_wrapper = _make_pro_adapter(timeline_spec, timeline_spec.handler)
+timeline_tool = ServerTool.from_function(
+    timeline_wrapper, name=timeline_spec.name, description=timeline_spec.description
+)
+tlschema = timeline_tool.parameters
+tlprops = tlschema["properties"]
+assert set(tlschema.get("required", [])) == {"node_path"}, tlschema.get("required")
+assert tlprops["node_path"]["type"] == "string"
+assert tlprops["properties"]["type"] == "array"
+assert tlprops["properties"]["default"] == []
+assert tlprops["signals"]["type"] == "array"
+assert tlprops["signals"]["default"] == []
+assert tlprops["frames"]["type"] == "integer"
+assert tlprops["frames"]["default"] == 120
+assert tlprops["stride"]["type"] == "integer"
+assert tlprops["stride"]["default"] == 1
+
+assert len(by_name) == 8, f"expected 8 pro specs, got {len(by_name)}: {sorted(by_name)}"
 print("python smoke: entry-point discovery + typed surface OK")
 PYEOF
 
