@@ -9,10 +9,11 @@
 #   [3/5] isolated venv smoke: install both wheels; real importlib.metadata
 #         entry-point discovery must find screenshot_diff_engine,
 #         bug_replay_verdict, stress_input, gut_runner, mobile_touch,
-#         safe_area, portrait_check, and timeline_probes, and the server's
-#         Pro adapter must turn their input_schema into typed MCP tool
-#         surfaces (types, defaults, required). qa-full is NOT built here —
-#         it enumerates all 11 Pro engine names, which land in later drops.
+#         safe_area, portrait_check, timeline_probes, and history_diff,
+#         and the server's Pro adapter must turn their input_schema into
+#         typed MCP tool surfaces (types, defaults, required). qa-full is
+#         NOT built here — it enumerates all 11 Pro engine names, the last
+#         two land in later drops.
 #   [4/5] stage a clean temp Godot project: MIT addon + Pro overlay + tests
 #   [5/5] headless SceneTree test: overlay registers runtime tools into the
 #         harness via register_extension; capture_burst refuses headless
@@ -202,7 +203,29 @@ assert tlprops["frames"]["default"] == 120
 assert tlprops["stride"]["type"] == "integer"
 assert tlprops["stride"]["default"] == 1
 
-assert len(by_name) == 8, f"expected 8 pro specs, got {len(by_name)}: {sorted(by_name)}"
+assert "history_diff" in by_name, f"pro spec not discovered: {sorted(by_name)}"
+history_spec = by_name["history_diff"]
+assert history_spec.handler is not None, "history_diff spec has no handler"
+assert history_spec.input_schema is not None, "history_diff spec missing input_schema"
+history_wrapper = _make_pro_adapter(history_spec, history_spec.handler)
+history_tool = ServerTool.from_function(
+    history_wrapper, name=history_spec.name, description=history_spec.description
+)
+hschema = history_tool.parameters
+hprops = hschema["properties"]
+assert set(hschema.get("required", [])) == set(), hschema.get("required")
+assert hprops["project"]["type"] == "string"
+assert hprops["project"]["default"] == ""
+assert hprops["old_checkpoint"]["type"] == "string"
+assert hprops["old_checkpoint"]["default"] == ""
+assert hprops["new_checkpoint"]["type"] == "string"
+assert hprops["new_checkpoint"]["default"] == ""
+assert hprops["max_samples"]["type"] == "integer"
+assert hprops["max_samples"]["default"] == 20
+assert hprops["max_total_lines"]["type"] == "integer"
+assert hprops["max_total_lines"]["default"] == 400
+
+assert len(by_name) == 9, f"expected 9 pro specs, got {len(by_name)}: {sorted(by_name)}"
 print("python smoke: entry-point discovery + typed surface OK")
 PYEOF
 
