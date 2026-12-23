@@ -8,14 +8,15 @@
 #   [2/5] build the Pro wheel from the private Pro repo
 #   [3/5] isolated venv smoke: install both wheels; real importlib.metadata
 #         entry-point discovery must find screenshot_diff_engine,
-#         bug_replay_verdict, stress_input, and gut_runner, and the server's
-#         Pro adapter must turn their input_schema into typed MCP tool
-#         surfaces (types, defaults, required). qa-full is NOT built here —
-#         it enumerates all 11 Pro engine names, which land in later drops.
+#         bug_replay_verdict, stress_input, gut_runner, mobile_touch,
+#         safe_area, and portrait_check, and the server's Pro adapter must
+#         turn their input_schema into typed MCP tool surfaces (types,
+#         defaults, required). qa-full is NOT built here — it enumerates all
+#         11 Pro engine names, which land in later drops.
 #   [4/5] stage a clean temp Godot project: MIT addon + Pro overlay + tests
 #   [5/5] headless SceneTree test: overlay registers runtime tools into the
 #         harness via register_extension; capture_burst refuses headless
-#         display. Must quit(0).
+#         display; mobile_display returns geometry headless. Must quit(0).
 #
 # Deliverables in dist/pro/: the Pro wheel + the addon overlay zip (itch.io).
 set -euo pipefail
@@ -135,6 +136,52 @@ assert gprops["log_level"]["type"] == "integer"
 assert gprops["log_level"]["default"] == 1
 assert gprops["timeout_s"]["type"] == "integer"
 assert gprops["timeout_s"]["default"] == 180
+
+assert "mobile_touch" in by_name, f"pro spec not discovered: {sorted(by_name)}"
+mobile_spec = by_name["mobile_touch"]
+assert mobile_spec.handler is not None, "mobile spec has no handler"
+assert mobile_spec.input_schema is not None, "mobile spec missing input_schema"
+mobile_wrapper = _make_pro_adapter(mobile_spec, mobile_spec.handler)
+mobile_tool = ServerTool.from_function(
+    mobile_wrapper, name=mobile_spec.name, description=mobile_spec.description
+)
+mschema = mobile_tool.parameters
+mprops = mschema["properties"]
+assert set(mschema.get("required", [])) == set(), mschema.get("required")
+assert mprops["gesture"]["type"] == "string"
+assert mprops["gesture"]["default"] == "tap"
+assert mprops["index"]["type"] == "integer"
+assert mprops["index"]["default"] == 0
+assert mprops["position"]["type"] == "array"
+assert mprops["position"]["default"] == [360.0, 640.0]
+assert mprops["hold_ticks"]["type"] == "integer"
+assert mprops["hold_ticks"]["default"] == 3
+assert mprops["steps"]["type"] == "integer"
+assert mprops["steps"]["default"] == 8
+
+assert "safe_area" in by_name, f"pro spec not discovered: {sorted(by_name)}"
+safe_spec = by_name["safe_area"]
+assert safe_spec.handler is not None, "safe_area spec has no handler"
+assert safe_spec.input_schema is not None, "safe_area spec missing input_schema"
+safe_wrapper = _make_pro_adapter(safe_spec, safe_spec.handler)
+safe_tool = ServerTool.from_function(
+    safe_wrapper, name=safe_spec.name, description=safe_spec.description
+)
+assert safe_tool.parameters["properties"] == {}, safe_tool.parameters
+assert set(safe_tool.parameters.get("required", [])) == set()
+
+assert "portrait_check" in by_name, f"pro spec not discovered: {sorted(by_name)}"
+portrait_spec = by_name["portrait_check"]
+assert portrait_spec.handler is not None, "portrait spec has no handler"
+assert portrait_spec.input_schema is not None, "portrait spec missing input_schema"
+portrait_wrapper = _make_pro_adapter(portrait_spec, portrait_spec.handler)
+portrait_tool = ServerTool.from_function(
+    portrait_wrapper, name=portrait_spec.name, description=portrait_spec.description
+)
+assert portrait_tool.parameters["properties"] == {}, portrait_tool.parameters
+assert set(portrait_tool.parameters.get("required", [])) == set()
+
+assert len(by_name) == 7, f"expected 7 pro specs, got {len(by_name)}: {sorted(by_name)}"
 print("python smoke: entry-point discovery + typed surface OK")
 PYEOF
 

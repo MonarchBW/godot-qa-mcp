@@ -4,7 +4,8 @@
 # - Sends Hello(role="runtime", token) once connected. Token is NEVER persisted
 #   — OS.get_environment() only (plan §2 token hygiene).
 # - Handles Req -> Res: scene_tree, node_props, game_state_probe, qa_capture,
-#   input_sim (frame-tick queue), input_replay (record + deterministic replay).
+#   input_sim (frame-tick queue: key/mouse_button/mouse_motion + touch_start/
+#   touch_end/touch_drag), input_replay (record + deterministic replay).
 # - Frame-tick pump keeps the socket alive deterministically under --fixed-fps.
 #
 # Input guardrail (user, 2026-12-22): NEVER Input.parse_input_event() on WS
@@ -335,6 +336,19 @@ func _event_to_dict(ev: InputEvent, offset: int) -> Dictionary:
 	elif ev is InputEventMouseMotion:
 		out["kind"] = "mouse_motion"
 		out["position"] = [ev.position.x, ev.position.y]
+	elif ev is InputEventScreenTouch:
+		# Touch kinds let the mobile suite record/replay gestures tick-exactly:
+		# pressed -> touch_start, released -> touch_end (inverse of _dict_to_event).
+		if ev.pressed:
+			out["kind"] = "touch_start"
+		else:
+			out["kind"] = "touch_end"
+		out["index"] = int(ev.index)
+		out["position"] = [ev.position.x, ev.position.y]
+	elif ev is InputEventScreenDrag:
+		out["kind"] = "touch_drag"
+		out["index"] = int(ev.index)
+		out["position"] = [ev.position.x, ev.position.y]
 	return out
 
 
@@ -353,6 +367,31 @@ func _dict_to_event(d: Dictionary) -> InputEvent:
 			return ev
 		"mouse_motion":
 			var ev := InputEventMouseMotion.new()
+			var pos: Array = d.get("position", [0.0, 0.0])
+			if pos.size() >= 2:
+				ev.position = Vector2(float(pos[0]), float(pos[1]))
+			return ev
+		"touch_start":
+			# Synthetic screen touch (mobile suite): index identifies the finger,
+			# position is in viewport coordinates. Same tick-queue path as key/mouse.
+			var ev := InputEventScreenTouch.new()
+			ev.index = int(d.get("index", 0))
+			var pos: Array = d.get("position", [0.0, 0.0])
+			if pos.size() >= 2:
+				ev.position = Vector2(float(pos[0]), float(pos[1]))
+			ev.pressed = true
+			return ev
+		"touch_end":
+			var ev := InputEventScreenTouch.new()
+			ev.index = int(d.get("index", 0))
+			var pos: Array = d.get("position", [0.0, 0.0])
+			if pos.size() >= 2:
+				ev.position = Vector2(float(pos[0]), float(pos[1]))
+			ev.pressed = false
+			return ev
+		"touch_drag":
+			var ev := InputEventScreenDrag.new()
+			ev.index = int(d.get("index", 0))
 			var pos: Array = d.get("position", [0.0, 0.0])
 			if pos.size() >= 2:
 				ev.position = Vector2(float(pos[0]), float(pos[1]))

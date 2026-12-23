@@ -768,6 +768,16 @@ async def restore(args: dict[str, Any]) -> dict[str, Any]:
 # --- M2 input_sim (live session, frame-tick injection) ---------------------
 
 
+def _norm_position(raw: Any, i: int, kind: str) -> list[float] | str:
+    """Normalize a [x, y] position pair; returns list or an error string."""
+    if not isinstance(raw, list):
+        return f"event at index {i} ({kind}) needs position [x, y]"
+    vals = cast("list[Any]", raw)
+    if len(vals) < 2:
+        return f"event at index {i} ({kind}) needs position [x, y]"
+    return [float(vals[0]), float(vals[1])]
+
+
 def _normalize_input_events(raw: Any) -> list[dict[str, Any]] | str:
     """Validate + normalize input event dicts; returns list or an error string."""
     if not isinstance(raw, list):
@@ -789,17 +799,20 @@ def _normalize_input_events(raw: Any) -> list[dict[str, Any]] | str:
             clean["button_index"] = int(ev.get("button_index", 1))
             clean["pressed"] = bool(ev.get("pressed", True))
         elif kind == "mouse_motion":
-            pos_raw: Any = ev.get("position", [0.0, 0.0])
-            if not isinstance(pos_raw, list):
-                return f"event at index {i} (mouse_motion) needs position [x, y]"
-            pos_vals = cast("list[Any]", pos_raw)
-            if len(pos_vals) < 2:
-                return f"event at index {i} (mouse_motion) needs position [x, y]"
-            clean["position"] = [float(pos_vals[0]), float(pos_vals[1])]
+            pos = _norm_position(ev.get("position", [0.0, 0.0]), i, kind)
+            if isinstance(pos, str):
+                return pos
+            clean["position"] = pos
+        elif kind in ("touch_start", "touch_end", "touch_drag"):
+            clean["index"] = int(ev.get("index", 0))
+            pos = _norm_position(ev.get("position", [0.0, 0.0]), i, kind)
+            if isinstance(pos, str):
+                return pos
+            clean["position"] = pos
         else:
             return (
                 f"event at index {i} has unsupported kind {kind!r}"
-                " (key|mouse_button|mouse_motion)"
+                " (key|mouse_button|mouse_motion|touch_start|touch_end|touch_drag)"
             )
         if "tick_offset" in ev:
             clean["tick_offset"] = int(ev["tick_offset"])
@@ -808,12 +821,14 @@ def _normalize_input_events(raw: Any) -> list[dict[str, Any]] | str:
 
 
 async def input_sim(args: dict[str, Any]) -> dict[str, Any]:
-    """Inject keyboard/mouse input onto physics-frame ticks of the live session.
+    """Inject keyboard/mouse/touch input onto physics-frame ticks of the live session.
 
     Events are queued frame-indexed and dispatched at the top of the harness's
     _physics_process (never Input.parse_input_event on WS arrival). Optional
     per-event ``tick_offset`` spaces them across ticks; optional ``tick`` sets
-    the base tick.
+    the base tick. Touch kinds (touch_start/touch_end/touch_drag) carry an
+    ``index`` (finger id) and ``position`` — the mobile suite drives them via
+    the same tick queue as key/mouse.
     """
     session = _require_session()
     if isinstance(session, dict):

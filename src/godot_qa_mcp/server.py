@@ -114,12 +114,14 @@ async def log_tail(lines: int = 200) -> dict[str, Any]:
 async def input_sim(
     events: list[dict[str, Any]], tick: int = -1
 ) -> dict[str, Any]:
-    """Inject keyboard/mouse input onto physics-frame ticks of the live session.
+    """Inject keyboard/mouse/touch input onto physics-frame ticks of the live session.
 
     Each event is an object: ``{"kind": "key", "keycode": 65, "pressed": true}``,
-    ``{"kind": "mouse_button", "button_index": 1, "pressed": true}``, or
-    ``{"kind": "mouse_motion", "position": [x, y]}``. Optional per-event
-    ``tick_offset`` spaces events across ticks; ``tick`` sets the base tick.
+    ``{"kind": "mouse_button", "button_index": 1, "pressed": true}``,
+    ``{"kind": "mouse_motion", "position": [x, y]}``, or a touch event
+    ``{"kind": "touch_start"|"touch_end"|"touch_drag", "index": 0, "position": [x, y]}``.
+    Optional per-event ``tick_offset`` spaces events across ticks; ``tick`` sets
+    the base tick.
     """
     args: dict[str, Any] = {"events": events}
     if tick >= 0:

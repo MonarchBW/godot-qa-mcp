@@ -146,6 +146,38 @@ def test_input_sim_normalization_rejects_bad_kind() -> None:
     assert "unsupported kind" in result
 
 
+def test_input_sim_normalization_lists_touch_kinds_in_error() -> None:
+    result = handlers._normalize_input_events([{"kind": "teleport"}])
+    assert isinstance(result, str)
+    for kind in ("touch_start", "touch_end", "touch_drag"):
+        assert kind in result
+
+
+def test_input_sim_normalizes_touch_events() -> None:
+    events = [
+        {"kind": "touch_start", "index": 1, "position": [10, 20]},
+        {"kind": "touch_end"},
+        {"kind": "touch_drag", "index": 0, "position": [30, 40], "tick_offset": 3},
+    ]
+    result = handlers._normalize_input_events(events)
+    assert isinstance(result, list)
+    assert result[0] == {"kind": "touch_start", "index": 1, "position": [10.0, 20.0]}
+    assert result[1] == {"kind": "touch_end", "index": 0, "position": [0.0, 0.0]}
+    assert result[2] == {
+        "kind": "touch_drag",
+        "index": 0,
+        "position": [30.0, 40.0],
+        "tick_offset": 3,
+    }
+
+
+def test_input_sim_touch_rejects_bad_position() -> None:
+    for kind in ("touch_start", "touch_end", "touch_drag"):
+        result = handlers._normalize_input_events([{"kind": kind, "position": 5}])
+        assert isinstance(result, str)
+        assert f"({kind}) needs position" in result
+
+
 def test_input_sim_normalization_rejects_empty_list() -> None:
     result = handlers._normalize_input_events([])
     assert isinstance(result, str)
