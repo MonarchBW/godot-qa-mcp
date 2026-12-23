@@ -10,11 +10,9 @@
 #         entry-point discovery must find screenshot_diff_engine,
 #         bug_replay_verdict, stress_input, gut_runner, mobile_touch,
 #         safe_area, portrait_check, render_tick_capture, timeline_probes,
-#         and history_diff, and the server's Pro adapter must turn their
-#         input_schema into typed MCP tool surfaces (types, defaults,
-#         required). qa-full is NOT built here — it enumerates all 11 Pro
-#         engine names; the last one (frame_tick_inject) lands in a later
-#         drop.
+#         history_diff, and frame_tick_inject, and the server's Pro adapter
+#         must turn their input_schema into typed MCP tool surfaces (types,
+#         defaults, required). All 11 Pro engine names are now shipped.
 #   [4/5] stage a clean temp Godot project: MIT addon + Pro overlay + tests
 #   [5/5] headless SceneTree test: overlay registers runtime tools into the
 #         harness via register_extension; capture_burst and
@@ -241,7 +239,34 @@ assert hprops["max_samples"]["default"] == 20
 assert hprops["max_total_lines"]["type"] == "integer"
 assert hprops["max_total_lines"]["default"] == 400
 
-assert len(by_name) == 10, f"expected 10 pro specs, got {len(by_name)}: {sorted(by_name)}"
+assert "frame_tick_inject" in by_name, f"pro spec not discovered: {sorted(by_name)}"
+inject_spec = by_name["frame_tick_inject"]
+assert inject_spec.handler is not None, "inject spec has no handler"
+assert inject_spec.input_schema is not None, "inject spec missing input_schema"
+inject_wrapper = _make_pro_adapter(inject_spec, inject_spec.handler)
+inject_tool = ServerTool.from_function(
+    inject_wrapper, name=inject_spec.name, description=inject_spec.description
+)
+ischema = inject_tool.parameters
+iprops = ischema["properties"]
+assert set(ischema.get("required", [])) == {"kind"}, ischema.get("required")
+assert iprops["kind"]["type"] == "string"
+assert iprops["tick"]["type"] == "integer"
+assert iprops["tick"]["default"] == 0
+assert iprops["keycode"]["type"] == "integer"
+assert iprops["keycode"]["default"] == 0
+assert iprops["pressed"]["type"] == "boolean"
+assert iprops["pressed"]["default"] is True
+assert iprops["button_index"]["type"] == "integer"
+assert iprops["button_index"]["default"] == 1
+assert iprops["position"]["type"] == "array"
+assert iprops["position"]["default"] == []
+assert iprops["index"]["type"] == "integer"
+assert iprops["index"]["default"] == 0
+assert iprops["settle_ticks"]["type"] == "integer"
+assert iprops["settle_ticks"]["default"] == 1
+
+assert len(by_name) == 11, f"expected 11 pro specs, got {len(by_name)}: {sorted(by_name)}"
 print("python smoke: entry-point discovery + typed surface OK")
 PYEOF
 
