@@ -9,15 +9,17 @@
 #   [3/5] isolated venv smoke: install both wheels; real importlib.metadata
 #         entry-point discovery must find screenshot_diff_engine,
 #         bug_replay_verdict, stress_input, gut_runner, mobile_touch,
-#         safe_area, portrait_check, timeline_probes, and history_diff,
-#         and the server's Pro adapter must turn their input_schema into
-#         typed MCP tool surfaces (types, defaults, required). qa-full is
-#         NOT built here — it enumerates all 11 Pro engine names, the last
-#         two land in later drops.
+#         safe_area, portrait_check, render_tick_capture, timeline_probes,
+#         and history_diff, and the server's Pro adapter must turn their
+#         input_schema into typed MCP tool surfaces (types, defaults,
+#         required). qa-full is NOT built here — it enumerates all 11 Pro
+#         engine names; the last one (frame_tick_inject) lands in a later
+#         drop.
 #   [4/5] stage a clean temp Godot project: MIT addon + Pro overlay + tests
 #   [5/5] headless SceneTree test: overlay registers runtime tools into the
-#         harness via register_extension; capture_burst refuses headless
-#         display; mobile_display returns geometry headless. Must quit(0).
+#         harness via register_extension; capture_burst and
+#         render_tick_capture refuse headless display; mobile_display returns
+#         geometry headless. Must quit(0).
 #
 # Deliverables in dist/pro/: the Pro wheel + the addon overlay zip (itch.io).
 set -euo pipefail
@@ -182,6 +184,20 @@ portrait_tool = ServerTool.from_function(
 assert portrait_tool.parameters["properties"] == {}, portrait_tool.parameters
 assert set(portrait_tool.parameters.get("required", [])) == set()
 
+assert "render_tick_capture" in by_name, f"pro spec not discovered: {sorted(by_name)}"
+render_spec = by_name["render_tick_capture"]
+assert render_spec.handler is not None, "render_tick spec has no handler"
+assert render_spec.input_schema is not None, "render_tick spec missing input_schema"
+render_wrapper = _make_pro_adapter(render_spec, render_spec.handler)
+render_tool = ServerTool.from_function(
+    render_wrapper, name=render_spec.name, description=render_spec.description
+)
+rtschema = render_tool.parameters
+rtprops = rtschema["properties"]
+assert set(rtschema.get("required", [])) == set(), rtschema.get("required")
+assert rtprops["output"]["type"] == "string"
+assert rtprops["output"]["default"] == ""
+
 assert "timeline_probes" in by_name, f"pro spec not discovered: {sorted(by_name)}"
 timeline_spec = by_name["timeline_probes"]
 assert timeline_spec.handler is not None, "timeline spec has no handler"
@@ -225,7 +241,7 @@ assert hprops["max_samples"]["default"] == 20
 assert hprops["max_total_lines"]["type"] == "integer"
 assert hprops["max_total_lines"]["default"] == 400
 
-assert len(by_name) == 9, f"expected 9 pro specs, got {len(by_name)}: {sorted(by_name)}"
+assert len(by_name) == 10, f"expected 10 pro specs, got {len(by_name)}: {sorted(by_name)}"
 print("python smoke: entry-point discovery + typed surface OK")
 PYEOF
 
