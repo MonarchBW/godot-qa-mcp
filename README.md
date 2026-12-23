@@ -5,27 +5,27 @@ OpenCode, Claude Code, Cline, or a local llama.cpp model — can boot your game,
 inject input, capture frames, replay bugs, and self-correct, **entirely on your
 hardware, for $0/month**.
 
-> **Status: M3 Pro engine #5 (mobile QA suite) built — all gates green.** The MIT
+> **Status: M3 complete — all 11 Pro engines shipped, all gates green.** The MIT
 > core ships the MCP stdio server (`qa_run`, `qa_capture`, `qa_apply_patch`,
 > `scene_tree`, `node_props`, `game_state_probe`, `script_diagnostics`,
 > `log_tail`, `input_sim`, `project_info`, `checkpoint_list`, `restore`), the
 > live WebSocket bridge, and the in-game harness with frame-indexed input
-> replay — now including deterministic touch event kinds (`touch_start` /
+> replay — including deterministic touch event kinds (`touch_start` /
 > `touch_end` / `touch_drag`) through the same tick queue. The **Pro drop-in**
-> (separate package, `godot_qa_mcp.plugins` entry point) lands its engines one
-> drop at a time: `screenshot_diff_engine` (pure-Python PNG diff),
-> `bug_replay_verdict` (signature-vs-observation verdict: reproduced /
-> not_reproduced / partial / inconclusive), `stress_input` (seeded, bounded
-> input storm with crash detection), `gut_runner` (GUT headless runs parsed
-> into token-budgeted pass/fail/skip counts + truncated failure tail + log
-> path, with false-green trap detection), and the mobile QA suite
-> (`mobile_touch` — deterministic tap/double_tap/hold/drag/swipe gestures with
-> delivery confirmation; `safe_area` — `DisplayServer` safe-area rect with
-> platform caveat; `portrait_check` — orientation + 720x1280/720x1680 target
-> match), plus a runtime overlay (`capture_burst`, `pro_overlay_status`,
-> `mobile_display`) registered through the harness's generic extension point.
-> 7 of the 11 Pro engines have shipped; `scripts/package_pro.sh` proves both
-> install paths end-to-end in clean environments.
+> (separate package, `godot_qa_mcp.plugins` entry point) ships all 11 engines:
+> `screenshot_diff_engine` (pure-Python PNG diff), `bug_replay_verdict`
+> (signature-vs-observation verdict), `stress_input` (seeded bounded input
+> storm with crash detection), `gut_runner` (token-budgeted GUT verdicts with
+> false-green trap detection), the mobile QA suite (`mobile_touch` gestures,
+> `safe_area`, `portrait_check`), `timeline_probes` (bounded property/signal
+> sampling over a tick window), `history_diff` (offline checkpoint diff),
+> `render_tick_capture` (render-tick-synced visual capture), and
+> `frame_tick_inject` (targeted single-shot input at a precise physics tick),
+> plus a runtime overlay (`capture_burst`, `pro_overlay_status`,
+> `mobile_display`, `timeline_probes`, `render_tick_capture`,
+> `frame_tick_inject`) registered through the harness's generic extension
+> point. `scripts/package_pro.sh` proves both install paths end-to-end in
+> clean environments.
 
 ## Why local-first?
 
@@ -35,7 +35,7 @@ hardware, for $0/month**.
   flooded with 50+ JSON tool schemas. Pick a surface size:
   - `core-3` — 3 tools (`qa_run`, `qa_capture`, `qa_apply_patch`) for tiny contexts
   - `compact-10` — 10 tools (default)
-  - `qa-full` — ~22 tools (Pro)
+  - `qa-full` — 23 tools (12 core + 11 Pro)
 - **Deterministic QA.** Games run under `--fixed-fps 60`; inputs are recorded as
   frame-indexed events, so replays reproduce exactly.
 - **No screenshot trap.** Two runner modes: `logic` (true headless, fast, CI)
@@ -99,8 +99,10 @@ pytest                          # protocol/runner/plugin/tool-boundary tests
 
 - **Free (MIT):** inspect, run/capture, input sim, diagnostics, `log_tail`,
   checkpoint/restore, compact presets, LSP bridge.
-- **Pro (drop-in, separate package):** bug-replay verdict, screenshot-diff
-  engine, stress input, GUT runner, mobile QA suite, timeline probes.
+- **Pro (drop-in, separate package):** screenshot-diff engine, bug-replay
+  verdict, stress input, GUT runner, mobile QA suite (`mobile_touch` /
+  `safe_area` / `portrait_check`), timeline probes, history diff,
+  render-tick capture, frame-tick inject (11 engines total).
   Installs via `godot_qa_mcp.plugins` entry points — the MIT core stays stub-free.
   The boundary is machine-verified: an isolated test builds a fake installed
   distribution and proves the real `importlib.metadata` discovery path works
