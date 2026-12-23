@@ -59,8 +59,11 @@ Tokens are handed off via environment variables only (`GODOT_QA_PORT`,
 
 ## Install
 
+The core is not on PyPI yet (EA distributes wheels directly — PyPI publication
+is on the M4 list). Install from the release wheel:
+
 ```bash
-uv tool install godot-qa-mcp        # or: pipx install godot-qa-mcp
+uv tool install ./dist/godot_qa_mcp-0.1.0-py3-none-any.whl   # or: pipx install <wheel>
 ```
 
 Then wire your MCP client — one-click configs live in `local_profiles.py`
@@ -76,8 +79,9 @@ Bare `godot-qa-mcp` serves the active preset over stdio (what MCP clients spawn)
 ### Pro drop-in (optional)
 
 ```bash
-pip install godot-qa-mcp                      # core first
-pip install godot-qa-mcp-pro-<ver>-py3-none-any.whl
+# core first — from the release wheel (not on PyPI yet)
+uv tool install ./dist/godot_qa_mcp-0.1.0-py3-none-any.whl --with ./godot_qa_mcp_pro-0.1.0-py3-none-any.whl
+# or pip into one venv: pip install <core.whl> <pro.whl>
 ```
 
 The wheel auto-registers Pro tools via the `godot_qa_mcp.plugins` entry point —
