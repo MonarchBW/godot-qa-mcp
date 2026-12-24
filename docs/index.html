@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>godot-qa-mcp — Local-first AI QA &amp; playtest toolkit for Godot 4.7+</title>
+<meta name="description" content="Local-first AI QA and playtest toolkit for Godot 4.7+ — deterministic replay, token-budgeted presets, and zero DRM. MIT core on PyPI; Pro early access on itch.io.">
+<style>
+  :root {
+    --bg: #0a0e14;
+    --panel: #10161f;
+    --border: #1e2733;
+    --text: #d5dee8;
+    --muted: #7d8b9d;
+    --accent: #3fd089;
+    --accent-dim: #2ea043;
+    --code-bg: #0d1219;
+  }
+  * { box-sizing: border-box; }
+  html { color-scheme: dark; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 900px; margin: 0 auto; padding: 0 20px; }
+  code, kbd, .mono {
+    font-family: ui-monospace, "Cascadia Code", "Source Code Pro", Menlo, Consolas, monospace;
+    font-size: 0.9em;
+    white-space: nowrap;
+  }
+  a { color: var(--accent); }
+  a:hover { color: #6ee7a8; }
+
+  /* Hero */
+  .hero { padding: 72px 0 40px; text-align: center; }
+  .badges { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-bottom: 20px; }
+  .badge {
+    font-size: 12px; color: var(--muted);
+    border: 1px solid var(--border); border-radius: 999px;
+    padding: 3px 10px; background: var(--panel);
+  }
+  h1 {
+    margin: 0 0 12px;
+    font-size: clamp(2rem, 5vw, 2.8rem);
+    font-family: ui-monospace, "Cascadia Code", Menlo, Consolas, monospace;
+    letter-spacing: -0.02em;
+  }
+  h1 .prompt { color: var(--accent); }
+  .tagline { max-width: 640px; margin: 0 auto 28px; color: var(--muted); font-size: 1.05rem; text-wrap: balance; }
+  .cta-row { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; align-items: center; margin-bottom: 32px; padding: 0 8px; }
+  .btn {
+    display: inline-block; padding: 10px 18px; border-radius: 8px;
+    font-weight: 600; text-decoration: none; border: 1px solid transparent;
+  }
+  .btn-primary { background: var(--accent); color: #04110a; }
+  .btn-primary:hover { background: #6ee7a8; color: #04110a; }
+  .btn-ghost { border-color: var(--border); color: var(--text); background: var(--panel); }
+  .btn-ghost:hover { border-color: var(--accent-dim); color: var(--accent); }
+
+  /* Install block (terminal style, copyable) */
+  .install {
+    max-width: 620px; margin: 0 auto; text-align: left;
+    background: var(--code-bg); border: 1px solid var(--border); border-radius: 10px;
+    overflow: hidden;
+  }
+  .install-head {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 8px 14px; border-bottom: 1px solid var(--border);
+    font-size: 12px; color: var(--muted);
+  }
+  .install pre { margin: 0; padding: 14px 16px; overflow-x: auto; }
+  .install code { display: block; white-space: pre; color: var(--text); }
+  .install .prompt { color: var(--accent); user-select: none; }
+  .copy-btn {
+    font: 12px ui-monospace, Menlo, Consolas, monospace;
+    color: var(--muted); background: transparent;
+    border: 1px solid var(--border); border-radius: 6px;
+    padding: 3px 10px; cursor: pointer;
+  }
+  .copy-btn:hover { color: var(--accent); border-color: var(--accent-dim); }
+  .copy-btn.copied { color: var(--accent); border-color: var(--accent-dim); }
+
+  /* Sections */
+  section { padding: 40px 0; border-top: 1px solid var(--border); }
+  h2 {
+    font-size: 1.3rem; margin: 0 0 6px;
+    font-family: ui-monospace, Menlo, Consolas, monospace;
+  }
+  h2 .hash { color: var(--accent); }
+  .section-sub { color: var(--muted); margin: 0 0 24px; font-size: 0.95rem; }
+
+  /* Demo media slot */
+  .demo-figure { margin: 0; break-inside: avoid; page-break-inside: avoid; }
+  .demo-frame {
+    border: 1px solid var(--border); border-radius: 10px;
+    background: var(--code-bg); padding: 8px;
+  }
+  .demo-frame img { display: block; width: 100%; height: auto; border-radius: 6px; }
+  .demo-missing {
+    display: flex; flex-direction: column; gap: 6px; align-items: center; justify-content: center;
+    min-height: 220px; color: var(--muted); text-align: center; padding: 20px;
+    break-inside: avoid; page-break-inside: avoid;
+  }
+  .demo-missing .mono { color: var(--accent); }
+  .demo-figure figcaption { margin-top: 10px; color: var(--muted); font-size: 0.85rem; text-align: center; }
+
+  /* Presets table */
+  .table-scroll { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; }
+  table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
+  th, td { padding: 10px 14px; text-align: left; border-bottom: 1px solid var(--border); }
+  td .keep { white-space: nowrap; }
+  th { color: var(--muted); font-weight: 600; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.06em; }
+  tr { break-inside: avoid; page-break-inside: avoid; }
+  tr:last-child td { border-bottom: none; }
+  td .count { color: var(--accent); font-weight: 600; }
+  .default-tag {
+    font-size: 11px; color: var(--accent); border: 1px solid var(--accent-dim);
+    border-radius: 999px; padding: 1px 8px; margin-left: 8px; vertical-align: middle;
+    white-space: nowrap;
+  }
+
+  /* Runner mode cards */
+  .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; break-inside: avoid; page-break-inside: avoid; }
+  @media (max-width: 640px) { .cards { grid-template-columns: 1fr; } }
+  .card {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 18px 20px;
+    break-inside: avoid; page-break-inside: avoid;
+  }
+  .card h3 { margin: 0 0 8px; font-size: 1rem; font-family: ui-monospace, Menlo, Consolas, monospace; }
+  .card h3 .dot { color: var(--accent); }
+  .card p { margin: 0 0 10px; color: var(--muted); font-size: 0.9rem; }
+  .card code { color: var(--text); background: var(--code-bg); border: 1px solid var(--border); border-radius: 5px; padding: 1px 6px; }
+
+  /* Pro engines grid */
+  .engines { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; break-inside: avoid; page-break-inside: avoid; }
+  @media (max-width: 640px) { .engines { grid-template-columns: 1fr; } }
+  .engine {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
+    padding: 10px 14px; font-size: 0.88rem;
+    break-inside: avoid; page-break-inside: avoid;
+  }
+  .engine .name { color: var(--accent); font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.85rem; }
+  .engine .desc { color: var(--muted); display: block; margin-top: 2px; }
+
+  /* Distribution note */
+  .boundary { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 18px 20px; }
+  .boundary p { margin: 0 0 8px; font-size: 0.95rem; }
+  .boundary p:last-child { margin-bottom: 0; }
+  .boundary .tag-free { color: var(--accent); font-weight: 600; }
+  .boundary .tag-pro { color: #e3b341; font-weight: 600; }
+
+  footer { border-top: 1px solid var(--border); padding: 28px 0 40px; color: var(--muted); font-size: 0.85rem; text-align: center; }
+  footer a { color: var(--muted); }
+  footer a:hover { color: var(--accent); }
+</style>
+</head>
+<body>
+
+<header class="hero wrap">
+  <div class="badges">
+    <span class="badge">MIT core</span>
+    <span class="badge">Godot 4.7+</span>
+    <span class="badge">Python 3.11+</span>
+    <span class="badge">MCP stdio</span>
+    <span class="badge">zero telemetry</span>
+  </div>
+  <h1><span class="prompt">❯</span> godot-qa-mcp</h1>
+  <p class="tagline">Local-first AI QA and playtest toolkit for Godot 4.7+ — deterministic replay, token-budgeted presets, and zero DRM.</p>
+  <div class="cta-row">
+    <a class="btn btn-primary" href="https://monarchbw.itch.io/godot-ai-qa-playtest-toolkit-local-first">Get Pro Early Access — 12 USD on itch.io</a>
+    <a class="btn btn-ghost" href="https://github.com/MonarchBW/godot-qa-mcp">GitHub</a>
+    <a class="btn btn-ghost" href="https://pypi.org/project/godot-qa-mcp/">PyPI</a>
+  </div>
+  <div class="install">
+    <div class="install-head">
+      <span>install the free core</span>
+      <button class="copy-btn" id="copy-install" type="button">copy</button>
+    </div>
+    <pre id="install-cmds"><code><span class="prompt">❯</span> uv tool install godot-qa-mcp
+<span class="prompt">❯</span> uvx godot-qa-mcp --emit-config opencode</code></pre>
+  </div>
+</header>
+
+<section class="wrap">
+  <h2><span class="hash">##</span> demo</h2>
+  <p class="section-sub">The 30-second loop that sells the toolkit — entirely on local hardware.</p>
+  <figure class="demo-figure">
+    <div class="demo-frame">
+      <img id="demo-gif" src="./demo.gif" width="880" height="495"
+           alt="30-second loop: a local AI model catches a bug in a running Godot game, replays the failing input deterministically, applies a patch, and verifies the fix — headless, on local hardware, with zero cloud services.">
+      <div class="demo-missing" id="demo-missing" hidden>
+        <span class="mono">demo.gif — recording in progress</span>
+        <span>catch → replay → patch → verify, in 30 seconds</span>
+      </div>
+    </div>
+    <figcaption>A local model catches a bug → replays it deterministically → patches → verifies the fix.</figcaption>
+  </figure>
+</section>
+
+<section class="wrap">
+  <h2><span class="hash">##</span> presets</h2>
+  <p class="section-sub">Token-budgeted tool surfaces — 32B–35B local models degrade fast when flooded with schemas. Pick a size.</p>
+  <div class="table-scroll">
+    <table>
+      <thead>
+        <tr><th>Preset</th><th>Tools</th><th>What you get</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>core-3</code></td>
+          <td><span class="count">3</span></td>
+          <td><code>qa_run</code>, <code>qa_capture</code>, <code>qa_apply_patch</code> — for tiny contexts</td>
+        </tr>
+        <tr>
+          <td><code>compact-10</code><span class="default-tag">default</span></td>
+          <td><span class="count">10</span></td>
+          <td>run / capture / patch + inspection, input sim, diagnostics, checkpoints</td>
+        </tr>
+        <tr>
+          <td><code>qa-full</code></td>
+          <td><span class="count">23</span></td>
+          <td>12 MIT core + 11 Pro engines via godot_qa_mcp.plugins <span class="keep">entry-point discovery</span></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="wrap">
+  <h2><span class="hash">##</span> runner modes</h2>
+  <p class="section-sub">Two deterministic ways to run the game under test. Capture only ever runs in visual mode, and frames are verified non-black by pixel variance.</p>
+  <div class="cards">
+    <div class="card">
+      <h3><span class="dot">●</span> logic</h3>
+      <p>True headless — fast, CI-friendly, no pixels involved.</p>
+      <p><code>--headless --fixed-fps 60</code></p>
+    </div>
+    <div class="card">
+      <h3><span class="dot">●</span> visual</h3>
+      <p>Real frames via a software renderer; captures wait on the render tick.</p>
+      <p><code>xvfb-run</code> + <code>RenderingServer.frame_post_draw</code></p>
+    </div>
+  </div>
+</section>
+
+<section class="wrap">
+  <h2><span class="hash">##</span> Pro engines</h2>
+  <p class="section-sub">11 engines in the <code>qa-full</code> surface, shipped as a drop-in package — no core edits, no DRM.</p>
+  <div class="engines">
+    <div class="engine"><span class="name">screenshot_diff_engine</span><span class="desc">pure-Python PNG diff: changed-pixel %, deltas, bounding box</span></div>
+    <div class="engine"><span class="name">bug_replay_verdict</span><span class="desc">signature-vs-observation: reproduced / not / partial / inconclusive</span></div>
+    <div class="engine"><span class="name">stress_input</span><span class="desc">seeded bounded input storm with crash detection</span></div>
+    <div class="engine"><span class="name">gut_runner</span><span class="desc">GUT parser — token-budgeted verdicts, false-green trap detection</span></div>
+    <div class="engine"><span class="name">mobile_touch</span><span class="desc">deterministic tap / hold / drag / swipe gestures</span></div>
+    <div class="engine"><span class="name">safe_area</span><span class="desc">display safe-area rect with platform caveats</span></div>
+    <div class="engine"><span class="name">portrait_check</span><span class="desc">orientation + aspect match vs <code>720x1280</code> / <code>720x1680</code></span></div>
+    <div class="engine"><span class="name">timeline_probes</span><span class="desc">bounded property / signal sampling over a tick window</span></div>
+    <div class="engine"><span class="name">history_diff</span><span class="desc">offline diff of two checkpoint file states</span></div>
+    <div class="engine"><span class="name">render_tick_capture</span><span class="desc">render-tick-synced visual capture, non-black verified</span></div>
+    <div class="engine"><span class="name">frame_tick_inject</span><span class="desc">single-shot input injection at a precise physics tick</span></div>
+  </div>
+</section>
+
+<section class="wrap">
+  <h2><span class="hash">##</span> distribution</h2>
+  <div class="boundary">
+    <p><span class="tag-free">Free (MIT):</span> the core <code>godot-qa-mcp</code> <strong>0.1.0</strong> is on <a href="https://pypi.org/project/godot-qa-mcp/">PyPI</a> — install with <code>uv</code>, <code>pip</code>, or run it stateless with <code>uvx</code>. Open source, no paid tier gating the free tools.</p>
+    <p><span class="tag-pro">Pro:</span> <code>godot-qa-mcp-pro</code> stays <strong>itch.io-only</strong> — never published to PyPI. A drop-in wheel that registers the 11 engines via entry points. Zero telemetry, zero license server, no DRM.</p>
+  </div>
+</section>
+
+<footer class="wrap">
+  <p>
+    <a href="https://github.com/MonarchBW/godot-qa-mcp">github.com/MonarchBW/godot-qa-mcp</a> ·
+    <a href="https://pypi.org/project/godot-qa-mcp/">pypi.org/project/godot-qa-mcp</a> ·
+    <a href="https://monarchbw.itch.io/godot-ai-qa-playtest-toolkit-local-first">itch.io early access</a>
+  </p>
+  <p>MIT core · runs entirely on your hardware · 0 USD/month</p>
+</footer>
+
+<script>
+  // Copyable install block — vanilla JS, no dependencies.
+  (function () {
+    var btn = document.getElementById("copy-install");
+    var cmds = document.getElementById("install-cmds");
+    if (!btn || !cmds) return;
+    var text = cmds.innerText.replace(/^❯ /gm, "");
+    btn.addEventListener("click", function () {
+      function done(ok) {
+        btn.textContent = ok ? "copied ✓" : "copy failed";
+        btn.classList.add("copied");
+        setTimeout(function () { btn.textContent = "copy"; btn.classList.remove("copied"); }, 1500);
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(false); });
+      } else {
+        // Fallback for non-secure contexts (e.g. some file:// previews).
+        var ta = document.createElement("textarea");
+        ta.value = text;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        var ok = false;
+        try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+        document.body.removeChild(ta);
+        done(ok);
+      }
+    });
+  })();
+
+  // Graceful demo slot: show a placeholder until demo.gif exists.
+  (function () {
+    var gif = document.getElementById("demo-gif");
+    var missing = document.getElementById("demo-missing");
+    if (!gif || !missing) return;
+    gif.addEventListener("error", function () {
+      gif.hidden = true;
+      missing.hidden = false;
+    });
+  })();
+</script>
+
+</body>
+</html>
