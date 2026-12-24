@@ -5,8 +5,9 @@ OpenCode, Claude Code, Cline, or a local llama.cpp model — can boot your game,
 inject input, capture frames, replay bugs, and self-correct, **entirely on your
 hardware, for $0/month**.
 
-> **Status: M3 complete — all 11 Pro engines shipped, all gates green.** The MIT
-> core ships the MCP stdio server (`qa_run`, `qa_capture`, `qa_apply_patch`,
+> **Status: core published — `godot-qa-mcp` 0.1.0 is live on PyPI; all 11 Pro
+> engines shipped, all gates green.** The MIT core ships the MCP stdio server
+> (`qa_run`, `qa_capture`, `qa_apply_patch`,
 > `scene_tree`, `node_props`, `game_state_probe`, `script_diagnostics`,
 > `log_tail`, `input_sim`, `project_info`, `checkpoint_list`, `restore`), the
 > live WebSocket bridge, and the in-game harness with frame-indexed input
@@ -59,12 +60,20 @@ Tokens are handed off via environment variables only (`GODOT_QA_PORT`,
 
 ## Install
 
-The core is not on PyPI yet (EA distributes wheels directly — PyPI publication
-is on the M4 list). Install from the release wheel:
+The core is on PyPI — one command:
 
 ```bash
-uv tool install ./dist/godot_qa_mcp-0.1.0-py3-none-any.whl   # or: pipx install <wheel>
+uv tool install godot-qa-mcp          # or: pipx install godot-qa-mcp / pip install godot-qa-mcp
 ```
+
+Or run it without installing at all:
+
+```bash
+uvx godot-qa-mcp --emit-config opencode
+```
+
+Offline/manual fallback: install from the release wheel
+(`uv tool install ./godot_qa_mcp-0.1.0-py3-none-any.whl`).
 
 Then wire your MCP client — one-click configs live in `local_profiles.py`
 and the CLI prints them:
@@ -79,9 +88,11 @@ Bare `godot-qa-mcp` serves the active preset over stdio (what MCP clients spawn)
 ### Pro drop-in (optional)
 
 ```bash
-# core first — from the release wheel (not on PyPI yet)
-uv tool install ./dist/godot_qa_mcp-0.1.0-py3-none-any.whl --with ./godot_qa_mcp_pro-0.1.0-py3-none-any.whl
-# or pip into one venv: pip install <core.whl> <pro.whl>
+# core from PyPI + Pro wheel from the itch.io EA bundle (Pro stays itch-only)
+uv tool install godot-qa-mcp --with ./godot_qa_mcp_pro-0.1.0-py3-none-any.whl
+# or pip into one venv: pip install godot-qa-mcp <pro.whl>
+# fully offline: both wheels from the EA bundle
+uv tool install ./godot_qa_mcp-0.1.0-py3-none-any.whl --with ./godot_qa_mcp_pro-0.1.0-py3-none-any.whl
 ```
 
 The wheel auto-registers Pro tools via the `godot_qa_mcp.plugins` entry point —
@@ -107,8 +118,8 @@ artifacts with `uv` and publishes behind the required-reviewer `pypi`
 GitHub environment (a human approves each release before the OIDC token
 is minted). Dry runs go to TestPyPI only via manual dispatch of
 `.github/workflows/publish-testpypi.yml` (`skip-existing`, never
-tag-triggered). PyPI publication is pending trusted-publisher
-configuration on pypi.org — until then, EA installs use the release wheels.
+tag-triggered). Trusted publishing is configured on pypi.org; `0.1.0`
+went live via OIDC on 2026-12-24 (tag `v0.1.0` @ `0c5cd43`).
 
 ## Free vs Pro
 
