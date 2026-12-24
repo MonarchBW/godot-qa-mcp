@@ -1,0 +1,39 @@
+# M4 TestPyPI dry run (plan §M4): dispatch-only — never tag-triggered, so a
+# stray tag can never reach TestPyPI and a dry run can never reach PyPI.
+# skip-existing keeps repeat dispatches idempotent (both indexes reject
+# duplicate uploads; PyPI's publish.yml deliberately fails loudly instead).
+#
+# Publisher must be configured on test.pypi.org (Manage account → Publishing)
+# with:
+#   Owner:            MonarchBW
+#   Repository:       godot-qa-mcp
+#   Workflow:         publish-testpypi.yml
+#   Environment:      testpypi    (must match the environment name below)
+name: Publish to TestPyPI
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write  # mandatory for OIDC trusted publishing
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: testpypi
+      url: https://test.pypi.org/project/godot-qa-mcp/
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Build (fresh dist/, no stale artifacts)
+        run: uv build --out-dir dist
+      - name: Publish to TestPyPI (OIDC, no token)
+        uses: pypa/gh-action-pypi-publish@v1.14.3
+        with:
+          repository-url: https://test.pypi.org/legacy/
+          skip-existing: true

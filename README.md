@@ -99,6 +99,17 @@ scripts/package_pro.sh          # Pro wheel + overlay dual smoke (must exit 0)
 pytest                          # protocol/runner/plugin/tool-boundary tests
 ```
 
+## Releasing
+
+The core ships to PyPI via OIDC trusted publishing — no API token secret.
+A `v*` tag triggers `.github/workflows/publish.yml`, which builds fresh
+artifacts with `uv` and publishes behind the required-reviewer `pypi`
+GitHub environment (a human approves each release before the OIDC token
+is minted). Dry runs go to TestPyPI only via manual dispatch of
+`.github/workflows/publish-testpypi.yml` (`skip-existing`, never
+tag-triggered). PyPI publication is pending trusted-publisher
+configuration on pypi.org — until then, EA installs use the release wheels.
+
 ## Free vs Pro
 
 - **Free (MIT):** inspect, run/capture, input sim, diagnostics, `log_tail`,

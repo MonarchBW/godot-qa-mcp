@@ -1,0 +1,37 @@
+# M4 PyPI release (plan §M4): OIDC trusted publishing — no API token secret.
+# Triggered by v* tag pushes and manual dispatch. The `pypi` GitHub environment
+# carries the required-reviewer gate: a human approves each release before the
+# OIDC token is minted.
+#
+# Publisher must be configured on pypi.org (Manage project → Publishing) with:
+#   Owner:            MonarchBW
+#   Repository:       godot-qa-mcp
+#   Workflow:         publish.yml
+#   Environment:      pypi        (must match the environment name below)
+name: Publish to PyPI
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write  # mandatory for OIDC trusted publishing
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/godot-qa-mcp/
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Build (fresh dist/, no stale artifacts)
+        run: uv build --out-dir dist
+      - name: Publish to PyPI (OIDC, no token)
+        uses: pypa/gh-action-pypi-publish@v1.14.3
