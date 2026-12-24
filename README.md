@@ -28,6 +28,8 @@ hardware, for $0/month**.
 > point. `scripts/package_pro.sh` proves both install paths end-to-end in
 > clean environments.
 
+![Demo](docs/demo.gif)
+
 ## Why local-first?
 
 - **Zero cost.** No subscriptions, no cloud, no per-seat pricing. Runs on your
