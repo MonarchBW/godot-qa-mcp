@@ -10,6 +10,7 @@ never as stubs in this repo.
 
 from __future__ import annotations
 
+import argparse
 import inspect
 import os
 import sys
@@ -306,12 +307,55 @@ _JSON_TYPES: dict[str, Any] = {
 _EMPTY_DEFAULTS: dict[Any, Any] = {str: "", int: 0, float: 0.0, bool: False, dict: {}, list: []}
 
 
+_CLI_HELP_EPILOG = """environment:
+  GODOT_QA_PRESET   tool surface: core-3 | compact-10 (default) | qa-full
+
+default mode (no flags) runs the MCP server over stdio and blocks until the
+client disconnects; --help and --version exit immediately without starting it."""
+
+
+def _build_cli_parser() -> argparse.ArgumentParser:
+    """CLI surface for --help/--version.
+
+    ``--emit-config`` is declared here only so the help text lists it; main()
+    handles it before parsing (its exit-2 unknown-client contract stays intact).
+    ``parse_known_args`` ignores unknown flags, so anything that is not a
+    help/version request still falls through to the stdio server as before.
+    """
+    parser = argparse.ArgumentParser(
+        prog=SERVER_NAME,
+        description=(
+            "Local-first AI QA & playtest toolkit for Godot 4.7+. "
+            "Serve the active preset over MCP stdio until the client disconnects."
+        ),
+        epilog=_CLI_HELP_EPILOG,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument(
+        "--emit-config",
+        metavar="{opencode,cline}",
+        nargs="?",
+        const="",
+        default=None,
+        help="print a ready-to-paste MCP client config and exit (no serving)",
+    )
+    parser.add_argument(
+        "--version",
+        action="version",
+        version=f"{SERVER_NAME} {_package_version()}",
+        help="print the version and exit",
+    )
+    return parser
+
+
 def main(argv: list[str] | None = None) -> int:
     """Console-script entry: serve the active preset over stdio until closed.
 
     ``--emit-config CLIENT`` (CLIENT: opencode|cline) prints a ready-to-paste
     MCP client config for the selected preset and exits without serving —
     the one-click onboarding path for local-model users (local_profiles).
+    ``--help``/``-h`` and ``--version`` likewise exit immediately *before*
+    the stdio loop starts, so the CLI never hangs waiting on stdin for them.
     """
     args = sys.argv[1:] if argv is None else list(argv)
     if args and args[0] == "--emit-config":
@@ -327,6 +371,10 @@ def main(argv: list[str] | None = None) -> int:
             print(f"error: {exc}", file=sys.stderr)
             return 2
         return 0
+    # Help/version must not fall through to server.run("stdio") — argparse
+    # raises SystemExit(0) for both; unknown flags are ignored, keeping the
+    # default behavior (block on stdio until the client disconnects).
+    _build_cli_parser().parse_known_args(args)
     preset = preset_from_env()
     server = build_server(preset)
     server.run("stdio")  # sync: wraps anyio.run(run_stdio_async); exits on stdin close
